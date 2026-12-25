@@ -10,10 +10,19 @@ bun run build
 bun run smoke
 ```
 
-- `check.yml` runs on pull requests, on Linux and Windows: type check, tests, build and smoke test.
+- `check.yml` runs on pull requests, on Linux and Windows: release notes, type check, tests, build and
+  smoke test.
 - `release.yml` runs on `v*` tags. It checks the tag, runs the type check, the tests, the build and the smoke
   test on both systems, and publishes the files that were tested.
 - `check-comments` is not part of any workflow and is run by hand.
+
+## Release notes
+
+`CHANGELOG.md` has one section per version, `## <version>`. The release takes its description from the section of
+the version in `package.json`; without this section `check.yml` and `release.yml` fail.
+
+- Each change that a user can notice adds one line, in the same pull request.
+- A line names the change for the user, not the code.
 
 ## Tests
 

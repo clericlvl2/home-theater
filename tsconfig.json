@@ -13,5 +13,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "build.ts", "smoke.ts", "check-comments.ts"]
+  "include": ["src", "build.ts", "smoke.ts", "release-notes.ts", "check-comments.ts"]
 }
