@@ -34,6 +34,8 @@ Requirements: 5 GB of disk space; internet access for the first run and for meta
   systems without hard links (exFAT) the folder is connected directly, as one mixed library.
 - Titles are parsed from file names and matched against TMDB. Matches and metadata are edited in the Catalog
   tab.
+- A moved or renamed video keeps its match, edits and watch history. This requires hard links.
+- After a change of the media folder, videos with the same path inside it keep them too.
 - Transcoding uses NVENC, QSV, VAAPI or AMF if available, otherwise the CPU.
 - Port 8096 must not be exposed to the internet: the viewer account has no password.
 - The control page has no password. Other users of the same computer can open it and change the settings.
@@ -65,7 +67,7 @@ bun run build
 
 Output: an executable for the current system in `dist/`. The Windows executable can only be built on Windows.
 Pushing a `v*` tag creates a GitHub pre-release with both executables. The tag must be `v` and the version from
-`package.json`.
+`package.json`, and its commit must be on `main`.
 
 ## License
 

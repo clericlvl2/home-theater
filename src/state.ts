@@ -69,12 +69,12 @@ export type State = {
   libraries: Library[];
   decisions: Record<string, Decision>;
   edits: Record<string, Partial<Details>>;
-  /** Dates when the videos of decisions and edits were first missing. */
+  /** Dates when the videos of saved entries were first missing. */
   orphans: Record<string, string>;
   /** TMDb ids that were set on Jellyfin items without links. */
   applied: Record<string, string>;
   links: Record<string, string>;
-  /** Watch data by source path, until the item of the new link gets it. */
+  /** Watch data by relative path, until the item of the video gets it. */
   history: Record<string, WatchData>;
   /** The version of the naming rules that made the decisions. */
   namingRules: number;

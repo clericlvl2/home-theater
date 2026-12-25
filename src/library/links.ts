@@ -3,7 +3,8 @@ import { basename, dirname, extname, join, parse, relative, sep } from 'node:pat
 
 import { exists, getErrorCode, isSamePath } from '../files.ts';
 import type { Decision, State } from '../state.ts';
-import { isVideoName, LIBRARY_DIR_NAME, type Skipped, type SkipReason, type VideoFile } from './files.ts';
+import type { Moves } from './decisions.ts';
+import { isDeleted, isVideoName, LIBRARY_DIR_NAME, type Skipped, type SkipReason, type VideoFile } from './files.ts';
 import type { Unit } from './match.ts';
 import type { ParsedVideo } from './parse.ts';
 
@@ -16,6 +17,8 @@ const LOCK_SOURCES = {
   series: '<tvshow><lockdata>true</lockdata></tvshow>',
 } as const;
 const README_NAME = 'README.txt';
+/** Fills each library: Jellyfin keeps deleted films of an empty one. */
+const README_PATHS = [README_NAME, ...Object.values(LIBRARY_FOLDERS).map((folder) => join(folder, README_NAME))];
 const README_TEXT = [
   'Эту папку создала программа Home Theater. Файлы в ней - ссылки на ваши видео, места они не занимают.',
   'Если удалить исходный файл, фильм исчезнет из библиотеки.',
@@ -35,7 +38,7 @@ export async function planLinks(
   units: Unit[],
   { decisions, links }: Pick<State, 'decisions' | 'links'>,
 ): Promise<Map<string, string>> {
-  const planned = new Map<string, string>([[README_NAME, README_TEXT]]);
+  const planned = new Map<string, string>(README_PATHS.map((path) => [path, README_TEXT]));
   const taken = new Set<string>();
   const subtitles = new Map<string, string[] | null>();
   const pathBySource = new Map(Object.entries(links).map(([path, source]) => [source, path]));
@@ -85,7 +88,7 @@ export async function applyLinks(state: State, folder: string, planned: Map<stri
     if (!isText(source)) {
       failedSources.add(source);
       skipped.push({ path: source, reason });
-    } else if (path !== README_NAME) {
+    } else if (!README_PATHS.includes(path)) {
       skipped.push({ path: join(library, path), reason });
     }
   };
@@ -198,6 +201,36 @@ export async function adoptLinks(state: State, folder: string, files: VideoFile[
   }
 }
 
+/** Recognizes moved videos: their links still lead to the same files. */
+export async function followMovedVideos(state: State, folder: string, files: VideoFile[]): Promise<Moves> {
+  const library = join(folder, LIBRARY_DIR_NAME);
+  const scanned = new Set(files.map(({ path }) => path));
+  const lost = Object.entries(state.links).filter(([, source]) => isVideoName(source) && !scanned.has(source));
+  const moves: Moves = new Map();
+  if (lost.length === 0) {
+    return moves;
+  }
+
+  const tracked = new Set(Object.values(state.links));
+  const newPaths = new Map<string, string>();
+  for (const { path } of files.filter((file) => !tracked.has(file.path))) {
+    const id = await getFileId(path);
+    if (id) {
+      newPaths.set(id, path);
+    }
+  }
+
+  for (const [path, source] of lost) {
+    const newPath = newPaths.get((await getFileId(join(library, path))) ?? '');
+    if (newPath && (isSamePath(source, newPath) || (await isDeleted(folder, source)))) {
+      state.links[path] = newPath;
+      moves.set(relative(folder, source), relative(folder, newPath));
+    }
+  }
+
+  return moves;
+}
+
 export function isText(source: string): boolean {
   return source === README_TEXT || Object.values<string>(LOCK_SOURCES).includes(source);
 }
@@ -294,7 +327,7 @@ function getTargets(
   const { videos } = unit;
   const name = decision?.status === 'filled' ? getFilledName(unit, pathBySource) : null;
   const isInParts = videos[0]!.part !== null && videos.length > 1;
-  const isKnownInOther = videos.every(({ file }) => pathBySource.get(file.path) === `${getOtherBase(file)}${getExtension(file)}`);
+  const isKnownInOther = videos.some(({ file }) => pathBySource.get(file.path) === `${getOtherBase(file)}${getExtension(file)}`);
 
   if (isInParts && !(decision?.status !== 'matched' && name === null && isKnownInOther)) {
     const base = getLibraryBase(unit, videos[0]!, decision, name) ?? getPartsBase(videos[0]!);

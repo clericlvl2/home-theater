@@ -29,6 +29,7 @@ type PageState = {
   query: string;
   isUnmatchedOnly: boolean;
   video: VideoDetails | null;
+  original: Details | null;
   isSearchOpen: boolean;
   filmQuery: string;
   results: Loaded<Candidate>;
@@ -51,6 +52,7 @@ const page: PageState = {
   query: '',
   isUnmatchedOnly: false,
   video: null,
+  original: null,
   isSearchOpen: false,
   filmQuery: '',
   results: [],
@@ -512,6 +514,7 @@ async function openVideo(key: string): Promise<void> {
   if (page.view === 'catalog') {
     page.catalogScroll = scrollY;
     open('video', { video, isSearchOpen: false, chosen: null });
+    page.original = readDetails();
   }
 }
 
@@ -556,6 +559,7 @@ function chooseFilm(film: Candidate): void {
   getInput('genres').value = details.genres.join(', ');
   getInput('tags').value = details.tags.join(', ');
   getInput('overview').value = details.overview;
+  page.original = readDetails();
   updateSide();
 }
 
@@ -569,6 +573,17 @@ function readDetails(): Details {
   };
 }
 
+/** Leaves out untouched fields: they may be empty until a scan ends. */
+function getChangedDetails(details: Details): Partial<Details> {
+  const { original } = page;
+
+  return Object.fromEntries(
+    Object.entries(details).filter(
+      ([field, value]) => JSON.stringify(value) !== JSON.stringify(original?.[field as keyof Details]),
+    ),
+  );
+}
+
 async function saveVideo(isMatchRemoved: boolean): Promise<void> {
   const { video } = page;
   const save = getInput('save-video');
@@ -580,7 +595,8 @@ async function saveVideo(isMatchRemoved: boolean): Promise<void> {
   const chosen = isMatchRemoved ? null : page.chosen;
   const details = readDetails();
   try {
-    await send('save', { key: video.key, chosen, isMatchRemoved, details });
+    const changes = isMatchRemoved ? details : getChangedDetails(details);
+    await send('save', { key: video.key, chosen, isMatchRemoved, details: changes });
     await openCatalog();
   } catch {
     Object.assign(page, { video: { ...video, details }, formError: 'save' });

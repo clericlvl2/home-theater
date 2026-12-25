@@ -1,9 +1,11 @@
-import { dirname, join, sep } from 'node:path';
+import { dirname, isAbsolute, join, relative, sep } from 'node:path';
 
-import { LIBRARY_DIR_NAME } from '../library/files.ts';
+import { isVideoName, LIBRARY_DIR_NAME } from '../library/files.ts';
 import { LIBRARY_FOLDERS } from '../library/links.ts';
 import type { Unit } from '../library/match.ts';
+import { logError } from '../log.ts';
 import type { State, WatchData } from '../state.ts';
+import { isNothingWatched, mergeWatchData } from '../watchData.ts';
 import { callJellyfin, type Session, VIEWER_NAME } from './client.ts';
 import { createItemFinder, type LibraryItem } from './details.ts';
 
@@ -16,16 +18,7 @@ type UserData = {
 };
 type WatchedItem = Omit<LibraryItem, 'Type'> & { Type: LibraryItem['Type'] | 'Episode'; UserData?: UserData };
 type Places = { video: WatchedItem | null; series: WatchedItem | null };
-type Viewer = { id: string; find: (path: string) => Places };
-
-const NOTHING_WATCHED: WatchData = {
-  isPlayed: false,
-  playCount: 0,
-  positionTicks: 0,
-  lastPlayedAt: null,
-  isFavorite: false,
-  isSeriesFavorite: false,
-};
+type Viewer = { id: string; videoPaths: string[]; find: (path: string) => Places };
 
 /** Remembers what was watched before the videos get other paths. */
 export async function keepHistory(
@@ -40,9 +33,23 @@ export async function keepHistory(
   }
 
   for (const [path, source] of movedVideos) {
-    const data = readWatchData(viewer.find(join(folder, LIBRARY_DIR_NAME, path)));
-    if (!isEmpty(data)) {
-      state.history[source] = mergeWatchData(data, state.history[source] ?? NOTHING_WATCHED);
+    keepWatchData(state, relative(folder, source), viewer.find(join(folder, LIBRARY_DIR_NAME, path)));
+  }
+}
+
+/** Remembers the whole library before it is removed. */
+export async function keepAllHistory(session: Session, state: State, folder: string): Promise<void> {
+  if (!state.isDirectFolder) {
+    const videos = Object.entries(state.links).filter(([, source]) => isVideoName(source));
+
+    return keepHistory(session, state, folder, videos);
+  }
+
+  const viewer = await loadViewer(session);
+  for (const path of viewer?.videoPaths ?? []) {
+    const relativePath = relative(folder, path);
+    if (!relativePath.startsWith('..') && !isAbsolute(relativePath)) {
+      keepWatchData(state, relativePath, viewer!.find(path));
     }
   }
 }
@@ -65,8 +72,9 @@ export async function writeHistory(session: Session, state: State, folder: strin
     return path ? viewer.find(join(folder, LIBRARY_DIR_NAME, path)) : { video: null, series: null };
   };
 
-  const pending = new Map<string, { places: Places; data: WatchData; sources: string[] }>();
-  for (const [source, data] of Object.entries(state.history)) {
+  const pending = new Map<string, { places: Places; data: WatchData; relativePaths: string[] }>();
+  for (const [relativePath, data] of Object.entries(state.history)) {
+    const source = join(folder, relativePath);
     const unit = unitBySource.get(source);
     const own = find(source);
     const places = own.video || unit?.kind !== 'movie' ? own : find(unit.videos[0]!.file.path);
@@ -74,40 +82,29 @@ export async function writeHistory(session: Session, state: State, folder: strin
       const previous = pending.get(places.video.Id);
       pending.set(places.video.Id, {
         places,
-        data: mergeWatchData(data, previous?.data ?? NOTHING_WATCHED),
-        sources: [...(previous?.sources ?? []), source],
+        data: mergeWatchData(data, previous?.data),
+        relativePaths: [...(previous?.relativePaths ?? []), relativePath],
       });
     }
   }
 
-  for (const { places, data, sources } of pending.values()) {
-    await writeWatchData(session, viewer.id, places, data);
-    for (const source of sources) {
-      delete state.history[source];
+  for (const { places, data, relativePaths } of pending.values()) {
+    try {
+      await writeWatchData(session, viewer.id, places, data);
+      for (const relativePath of relativePaths) {
+        delete state.history[relativePath];
+      }
+    } catch (error) {
+      logError(error);
     }
   }
 }
 
-/** Takes the data that was played later. Favourites are never lost. */
-export function mergeWatchData(kept: WatchData, current: WatchData): WatchData {
-  const isCurrentLater =
-    current.lastPlayedAt !== null &&
-    (kept.lastPlayedAt === null || Date.parse(current.lastPlayedAt) > Date.parse(kept.lastPlayedAt));
-  const isKeptUsed = hasPlayback(kept) && !isCurrentLater;
-
-  return {
-    ...(isKeptUsed ? kept : current),
-    isFavorite: kept.isFavorite || current.isFavorite,
-    isSeriesFavorite: kept.isSeriesFavorite || current.isSeriesFavorite,
-  };
-}
-
-function hasPlayback({ isPlayed, playCount, positionTicks, lastPlayedAt }: WatchData): boolean {
-  return isPlayed || playCount > 0 || positionTicks > 0 || lastPlayedAt !== null;
-}
-
-function isEmpty(data: WatchData): boolean {
-  return !hasPlayback(data) && !data.isFavorite && !data.isSeriesFavorite;
+function keepWatchData({ history }: State, relativePath: string, places: Places): void {
+  const data = readWatchData(places);
+  if (!isNothingWatched(data)) {
+    history[relativePath] = mergeWatchData(data, history[relativePath]);
+  }
 }
 
 function readWatchData({ video, series }: Places): WatchData {
@@ -162,6 +159,7 @@ async function loadViewer(session: Session): Promise<Viewer | null> {
 
   return {
     id: user.Id,
+    videoPaths: Items.flatMap(({ Type, Path }) => (Type !== 'Series' && Path ? [Path] : [])),
     find: (path) => ({ video: findVideo(path, isInFilmFolder(path)), series: findSeries(path, false) }),
   };
 }

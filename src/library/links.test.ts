@@ -11,6 +11,7 @@ import { LIBRARY_DIR_NAME, listVideoFiles } from './files.ts';
 import { adoptLinks, applyLinks, type LinkResult, planLinks, removeAllLinks, removeStaleLinks } from './links.ts';
 import { groupUnits } from './match.ts';
 import { parseVideos } from './parse.ts';
+import { toNative } from './testVideos.ts';
 
 const SHARED_MEMORY = '/dev/shm';
 const CAN_LOCK_FOLDERS = process.platform !== 'win32' && process.getuid?.() !== 0;
@@ -124,7 +125,7 @@ describe('plan', () => {
       [join('Other', 'Heat cd2.avi')]: join(folder, 'Heat cd2.avi'),
       [join('Movies', 'video abc', 'video abc.mkv')]: film,
     };
-    state.decisions = { [`movie:${join('Alien (1979)', 'video.mkv')}`]: { status: 'filled', isManual: true } };
+    state.decisions = { [toNative('movie:Alien (1979)/video.mkv')]: { status: 'filled', isManual: true } };
     await sync();
 
     expect(await listLibrary()).toEqual([
@@ -179,7 +180,7 @@ describe('links', () => {
     await sync();
 
     expect(await listLibrary()).toEqual(['Other/Alien.mkv']);
-    expect(await readdir(inLibrary('Movies'))).toEqual([]);
+    expect(await readdir(inLibrary('Movies'))).toEqual(['README.txt']);
   });
 
   test('keeps the old link if the new place is taken', async () => {
@@ -214,10 +215,10 @@ describe('links', () => {
     await chmod(inLibrary('Other'), 0o500);
     await removeAllLinks(state, folder);
     expect(state.links).toEqual({});
-    expect(state.staleLinks).toEqual([inLibrary('Other', 'Heat.mkv')]);
+    expect(state.staleLinks.sort()).toEqual(['Heat.mkv', 'README.txt'].map((name) => inLibrary('Other', name)));
 
     await removeStaleLinks(state, '/another');
-    expect(state.staleLinks).toHaveLength(1);
+    expect(state.staleLinks).toHaveLength(2);
 
     await chmod(inLibrary('Other'), 0o700);
     await removeStaleLinks(state, '/another');

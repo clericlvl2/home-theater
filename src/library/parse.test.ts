@@ -1,10 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
-import oldNames from './fixtures/v0.1.0.json';
 import type { KnownVideos } from './decisions.ts';
 import { groupUnits } from './match.ts';
 import { parseVideos } from './parse.ts';
-import { createVideoFiles } from './testVideos.ts';
+import { createVideoFiles, OLD_NAMES, toNative } from './testVideos.ts';
 
 const MATCH = { status: 'matched', match: { tmdbId: '1', name: 'Film', year: 2000 }, isManual: false } as const;
 
@@ -22,7 +21,7 @@ function parse(paths: string[], known: Partial<KnownVideos> = {}): string[] {
 
 describe('names that v0.1.0 read correctly', () => {
   const unchanged = ['films with a year', 'season and episode marks', 'episodes without a season', 'course'];
-  test.each(oldNames.filter(({ name }) => unchanged.includes(name)))('$name', ({ files, units }) => {
+  test.each(OLD_NAMES.filter(({ name }) => unchanged.includes(name)))('$name', ({ files, units }) => {
     const current = groupUnits(parseVideos(createVideoFiles(files))).map(({ key, kind, title, year, videos }) => ({
       key,
       kind,
@@ -143,9 +142,16 @@ describe('names from the folder', () => {
   });
 });
 
-test('keeps a matched or edited film as a film', () => {
-  const path = 'Dark/Season 2/01.mkv';
+test('keeps a film that the user matched or edited', () => {
+  const path = toNative('Dark/Season 2/01.mkv');
+  const key = `movie:${path}`;
 
-  expect(parse([path], { decisions: { [`movie:${path}`]: MATCH } })).toEqual(['01 (null) film']);
-  expect(parse([path], { edits: { [`movie:${path}`]: { title: 'Mine' } } })).toEqual(['01 (null) film']);
+  expect(parse([path], { decisions: { [key]: { ...MATCH, isManual: true } } })).toEqual(['01 (null) film']);
+  expect(parse([path], { edits: { [key]: { title: 'Mine' } } })).toEqual(['01 (null) film']);
+});
+
+test('reads an episode again if v0.1.0 matched it as a film by itself', () => {
+  const paths = [1, 2].map((number) => toNative(`Dark/S02/Episode ${number}.mkv`));
+
+  expect(parse(paths, { decisions: { [`movie:${paths[0]}`]: MATCH } })).toEqual(['Dark (null) S2E1 S2E2']);
 });

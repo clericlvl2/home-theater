@@ -2,7 +2,7 @@ import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-import { exists, renameWithRetry, waitForAll } from '../files.ts';
+import { exists, renameWithRetry, replaceFile, runParallel, waitForAll } from '../files.ts';
 import { IS_WINDOWS, PATHS } from '../state.ts';
 import { type Archive, LINUX_WRAPPERS, RUNTIME } from './manifest.ts';
 
@@ -10,10 +10,14 @@ const AR_SIGNATURE_BYTES = 8;
 const AR_HEADER_BYTES = 60;
 const PARTIAL_CONTENT = 206;
 const WINDOWS_TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+/** Lists the archives with which Jellyfin has started at least once. */
+const STARTED_FILE = join(PATHS.runtime, 'started.txt');
+const ARCHIVE_NAMES = RUNTIME.archives.map(({ url }) => basename(url)).join('\n');
+const REMOVE_RETRIES = { maxRetries: 10, retryDelay: 500 };
 const RUNTIME_DIRECTORY = /^(?:server|ffmpeg|drivers)-/;
 
-export type InstallStage = 'installing' | 'unpacking';
-type ReportProgress = (stage: InstallStage, percent: number | null) => void;
+export type InstallStage = 'installing' | 'unpacking' | 'starting';
+export type ReportProgress = (stage: InstallStage, percent: number | null) => void;
 type Download = { archive: Archive; file: string };
 
 /** Marks the errors that an internet connection may fix. */
@@ -27,20 +31,49 @@ export async function installRuntime(signal: AbortSignal, report: ReportProgress
   const missing: Download[] = [];
   for (const archive of RUNTIME.archives) {
     if (!(await exists(archive.directory))) {
-      missing.push({ archive, file: join(PATHS.downloads, basename(archive.url)) });
+      missing.push({ archive, file: getArchiveFile(archive) });
     }
   }
 
   if (missing.length > 0) {
+    await rm(STARTED_FILE, { force: true });
     report('installing', 0);
     await downloadAll(missing, signal, (percent) => report('installing', percent));
     report('unpacking', null);
-    await waitForAll(missing.map(unpack));
+    await waitForAll(missing.map((item) => unpack(item, signal)));
   }
 
   if (!IS_WINDOWS) {
     await writeWrappers();
   }
+}
+
+export async function hasStartedBefore(): Promise<boolean> {
+  return (await readFile(STARTED_FILE, 'utf8').catch(() => '')) === ARCHIVE_NAMES;
+}
+
+/** Records the first successful start and removes the archives. */
+export async function confirmRuntime(): Promise<void> {
+  if (await hasStartedBefore()) {
+    return;
+  }
+
+  await replaceFile(STARTED_FILE, ARCHIVE_NAMES);
+  for (const archive of RUNTIME.archives) {
+    await rm(getArchiveFile(archive), { force: true });
+  }
+}
+
+/** Unpacks everything again. Uses the archives that are still there. */
+export async function reinstallRuntime(signal: AbortSignal, report: ReportProgress): Promise<void> {
+  for (const { directory } of RUNTIME.archives) {
+    await rm(directory, { recursive: true, force: true, ...REMOVE_RETRIES });
+  }
+  await installRuntime(signal, report);
+}
+
+function getArchiveFile({ url }: Archive): string {
+  return join(PATHS.downloads, basename(url));
 }
 
 /** Removes the directories of earlier versions. */
@@ -87,7 +120,7 @@ async function writeWrappers(): Promise<void> {
   }
 }
 
-async function unpack({ archive, file }: Download): Promise<void> {
+async function unpack({ archive, file }: Download, signal: AbortSignal): Promise<void> {
   const draft = `${archive.directory}.new`;
   await rm(draft, { recursive: true, force: true });
   await mkdir(draft, { recursive: true });
@@ -104,9 +137,32 @@ async function unpack({ archive, file }: Download): Promise<void> {
     throw new Error(`Cannot unpack ${basename(file)}: ${errors}`);
   }
 
+  await flushTree(draft, signal);
   await renameWithRetry(draft, archive.directory);
-  await rm(file, { force: true });
-  await rm(tarball, { force: true });
+  if (tarball !== file) {
+    await rm(tarball, { force: true });
+  }
+}
+
+/** Flushes the files: a power loss could leave them empty otherwise. */
+async function flushTree(root: string, signal: AbortSignal): Promise<void> {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true });
+  const files = entries.filter((entry) => entry.isFile()).map((entry) => join(entry.parentPath, entry.name));
+  const directories = entries.filter((entry) => entry.isDirectory()).map((entry) => join(entry.parentPath, entry.name));
+
+  await runParallel(files, signal, (file) => flush(file, IS_WINDOWS ? 'r+' : 'r'));
+  if (!IS_WINDOWS) {
+    await runParallel([...directories, root], signal, (directory) => flush(directory, 'r'));
+  }
+}
+
+async function flush(path: string, flags: string): Promise<void> {
+  const file = await open(path, flags);
+  try {
+    await file.sync();
+  } finally {
+    await file.close();
+  }
 }
 
 async function extractDebData(file: string): Promise<string> {

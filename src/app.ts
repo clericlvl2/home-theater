@@ -4,7 +4,6 @@ import { version } from '../package.json';
 import {
   type CatalogEntry,
   createUnitFinder,
-  describeUnit,
   getMatch,
   getVideoDetails,
   listEntries,
@@ -22,19 +21,20 @@ import {
   type SetupWarning,
 } from './checks.ts';
 import { isSamePath } from './files.ts';
+import { signInAsAdmin } from './jellyfin/accounts.ts';
 import type { Session } from './jellyfin/client.ts';
 import { applyEdits, getChanges, listItems } from './jellyfin/details.ts';
-import { removeLibraries } from './jellyfin/libraries.ts';
+import { LIBRARIES_STEP } from './jellyfin/libraries.ts';
 import { applyMatches } from './jellyfin/matches.ts';
 import { setUpServer } from './jellyfin/setup.ts';
 import { checkSubtitleAccount, enableSubtitles, installSubtitlePlugin } from './jellyfin/subtitles.ts';
 import { LIBRARY_DIR_NAME, type Skipped } from './library/files.ts';
-import { removeAllLinks } from './library/links.ts';
+import { leaveFolder } from './library/folder.ts';
 import { getShorterTitles, MAX_CANDIDATES, searchCandidates, toTitleMatch, type Unit } from './library/match.ts';
 import { syncLibrary, type SyncOptions } from './library/sync.ts';
 import { logError } from './log.ts';
 import { INSTALLED_ICON, installExecutable, platform } from './platform/index.ts';
-import { DownloadError, installRuntime, isRuntimeInstalled, removeOldRuntime } from './runtime/install.ts';
+import { DownloadError, installRuntime, isRuntimeInstalled, removeOldRuntime, type ReportProgress } from './runtime/install.ts';
 import { type Server, startServer, stopServer } from './runtime/process.ts';
 import { enableAutoSignIn } from './runtime/signIn.ts';
 import { type Candidate, DATA_ID, type Details, getNumberSetting, IS_ISOLATED, PATHS, type State } from './state.ts';
@@ -51,6 +51,7 @@ const QUICK_SYNCS_AFTER_SAVE = 12;
 const SCANS_PER_QUICK_INTERVAL = 2;
 const MAX_RESTARTS = 3;
 const RESTART_WINDOW_MS = 10 * 60_000;
+const QUEUE_TIMEOUT_MS = 10_000;
 const LOCAL_ADDRESS = '127.0.0.1';
 const QUOTED_PATH = /^(["'])(.*)\1$/;
 
@@ -86,7 +87,7 @@ export type AppStatus = {
 };
 
 export type ConfigureResult = { error: FolderError | null; warnings: SetupWarning[]; isStarted: boolean };
-export type SaveRequest = { key: string; chosen: Candidate | null; isMatchRemoved: boolean; details: Details };
+export type SaveRequest = { key: string; chosen: Candidate | null; isMatchRemoved: boolean; details: Partial<Details> };
 
 export class App {
   private phase: Phase = 'setup';
@@ -101,11 +102,13 @@ export class App {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private executable: string | null = null;
+  private isInstalled = false;
   private hasAutostart = false;
   private quickSyncs = 0;
   private mustRefresh = false;
   private restarts: number[] = [];
   private isRestarting = false;
+  private stopping: Promise<void> | null = null;
   private readonly stopController = new AbortController();
 
   constructor(private readonly state: State) {}
@@ -120,11 +123,18 @@ export class App {
 
   async start(): Promise<void> {
     if (this.state.folder) {
-      this.launchInBackground();
+      this.launchInBackground(() => this.install());
+    } else {
+      await this.enqueue(() => this.install());
     }
+  }
 
+  /** Runs before a sync, because a newer state needs the newer app. */
+  private async install(timeoutMs?: number): Promise<void> {
     try {
-      this.executable = await installExecutable();
+      const { executable, isCurrent } = await installExecutable(timeoutMs);
+      this.executable = executable;
+      this.isInstalled = isCurrent;
       if (this.executable && !IS_ISOLATED) {
         this.hasAutostart = await platform.hasAutostart();
         await platform.installShortcut(this.executable, INSTALLED_ICON);
@@ -213,12 +223,12 @@ export class App {
       try {
         if (isMatchRemoved) {
           state.decisions[key] = { status: 'filled', isManual: true };
-          state.edits[key] = details;
+          state.edits[key] = { ...readDetails(state, unit, null), ...details };
           delete state.applied[key];
         } else if (chosen) {
           this.changeMatch(unit, chosen, details);
         } else {
-          await this.changeDetails(unit, details);
+          this.changeDetails(unit, details);
         }
         await this.sync();
         await saveState(state, PATHS.state);
@@ -266,7 +276,8 @@ export class App {
   async stop(): Promise<void> {
     this.setPhase('stopping');
     this.stopController.abort();
-    await this.enqueue(() => this.halt());
+    this.stopping ??= Promise.race([this.queue, Bun.sleep(QUEUE_TIMEOUT_MS)]).then(() => this.halt());
+    await this.stopping;
   }
 
   getStatus(): AppStatus {
@@ -316,7 +327,7 @@ export class App {
     return this.session;
   }
 
-  private changeMatch(unit: Unit, chosen: Candidate, details: Details): void {
+  private changeMatch(unit: Unit, chosen: Candidate, details: Partial<Details>): void {
     const { state } = this;
     const oldId = getMatch(state, unit)?.tmdbId;
     const versions = this.units.filter(
@@ -334,18 +345,17 @@ export class App {
     }
   }
 
-  private async changeDetails(unit: Unit, details: Details): Promise<void> {
+  /** Saves the edits. A video without a match also needs a title. */
+  private changeDetails(unit: Unit, details: Partial<Details>): void {
     const { state } = this;
     const { key } = unit;
-    let changes: Partial<Details> = details;
-    if (describeUnit(state, unit).isMatched) {
-      const item = createUnitFinder(state, await listItems(this.getSession()))(unit);
-      changes = getChanges(readDetails(state, unit, item), details);
-    } else {
+    const isMatched = getMatch(state, unit) !== null;
+    const base = isMatched ? state.edits[key] : readDetails(state, unit, null);
+    if (!isMatched) {
       state.decisions[key] = { status: 'filled', isManual: true };
     }
-    if (Object.keys(changes).length > 0) {
-      state.edits[key] = { ...state.edits[key], ...changes };
+    if (Object.keys(details).length > 0 || !isMatched) {
+      state.edits[key] = { ...base, ...details };
     }
   }
 
@@ -369,12 +379,8 @@ export class App {
     const isNewFolder = state.folder !== folder;
 
     if (state.folder && (isNewFolder || state.isDirectFolder === canLink)) {
-      await removeAllLinks(state, state.folder);
-      if (state.staleLinks.length > 0) {
-        logError(`Links that could not be removed yet: ${state.staleLinks.length}`);
-      }
-      await removeLibraries(state, state.folder, this.session);
-      Object.assign(state, { unreadable: {}, ...(isNewFolder ? { decisions: {}, edits: {}, orphans: {}, history: {} } : {}) });
+      const hasLibraries = state.completedSteps.includes(LIBRARIES_STEP);
+      await leaveFolder(state, state.folder, this.session ?? (hasLibraries ? await this.openSession() : null));
       Object.assign(this, { units: [], skipped: [], notice: null });
     }
 
@@ -421,6 +427,7 @@ export class App {
     signal.throwIfAborted();
     const server = this.server ?? (await this.startServer());
     this.session = await setUpServer(state, state.folder, server.baseUrl);
+    this.mustRefresh = true;
     try {
       await this.sync((stage, percent) => this.setPhase(stage, percent));
     } catch (error) {
@@ -440,15 +447,21 @@ export class App {
     this.scheduleSync();
   }
 
+  private async openSession(): Promise<Session> {
+    const server = this.server ?? (await this.startServer());
+
+    return signInAsAdmin(this.state, server.baseUrl);
+  }
+
   private async startServer(): Promise<Server> {
     const { state, signal } = this;
-    await installRuntime(signal, (stage, percent) => this.setPhase(stage, percent));
+    const report: ReportProgress = (stage, percent) => this.setPhase(stage, percent);
+    await installRuntime(signal, report);
     this.setPhase('starting');
     await enableAutoSignIn().catch(logError);
 
-    const server = await startServer(state, signal);
+    const server = await startServer(state, signal, report);
     this.server = server;
-    this.mustRefresh = true;
     void server.process.exited.then((code) => this.handleExit(server, code));
     await removeOldRuntime().catch(logError);
 
@@ -547,6 +560,9 @@ export class App {
     try {
       await this.enqueue(async () => {
         if (this.session && !this.isStopRequested) {
+          if (!this.isInstalled) {
+            await this.install(0);
+          }
           await this.sync();
         }
       });

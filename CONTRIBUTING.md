@@ -11,7 +11,8 @@ bun run smoke
 ```
 
 - `check.yml` runs on pull requests, on Linux and Windows: type check, tests, build and smoke test.
-- `release.yml` runs on `v*` tags: tag check, type check and build. It does not run the tests.
+- `release.yml` runs on `v*` tags. It checks the tag, runs the type check, the tests, the build and the smoke
+  test on both systems, and publishes the files that were tested.
 - `check-comments` is not part of any workflow and is run by hand.
 
 ## Tests
@@ -35,6 +36,16 @@ damaged `state.json` and a stop.
 
 The library port is `port` in `state.json`. `smoke.ts` writes it before the first start, to
 leave port 8096 free.
+
+## Start and stop
+
+- Executables are compared by their real paths. A copy that was started by another copy has the
+  variable `HOME_THEATER_STARTED_BY_COPY` and never starts a third one.
+- Before the start, Jellyfin processes from an earlier run are found by the path of their executable. A process
+  that does not stop in 20 seconds is killed.
+- The downloaded archives are kept until the first successful start, which is recorded in `runtime/started.txt`.
+  If Jellyfin does not start before that, everything is unpacked again, once per run of the app.
+- "Turn off" waits 10 seconds for the current work, then stops the server.
 
 ## Windows executable
 
@@ -61,7 +72,7 @@ Bun 1.3.11 also ignores `hideConsole`; `build.ts` changes the subsystem field of
 - The page title and the icons are replaced.
 - `index.html` and `runtime.bundle.js` have unchanged copies, `*.orig`. The patch always starts from them. For a
   client patched by v0.1.0, the copies are made by undoing its edits; the strings of v0.1.0 stay in the code for
-  this.
+  this. A copy without the expected strings is replaced in the same way.
 - `PATCH_VERSION` is part of the chunk name and of the bundle address, because browsers keep the old files.
   Increase it with each change of the patch.
 - The patch looks for exact strings of the 12.4 client. If a string is missing, the client is left unchanged

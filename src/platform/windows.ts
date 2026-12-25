@@ -19,7 +19,7 @@ $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
 if ($dialog.ShowDialog($owner) -eq 'OK') { [Console]::Out.Write($dialog.SelectedPath) }
 `;
 
-async function runPowerShell(script: string, env: Record<string, string> = {}): Promise<string> {
+export async function runPowerShell(script: string, env: Record<string, string> = {}): Promise<string> {
   const encoded = Buffer.from(script, 'utf16le').toString('base64');
   const child = Bun.spawn(['powershell', '-NoProfile', '-STA', '-EncodedCommand', encoded], {
     env: { ...process.env, ...env },
@@ -34,6 +34,18 @@ async function runPowerShell(script: string, env: Record<string, string> = {}): 
   return output;
 }
 
+/** Runs a console program without a window. Returns its exit code. */
+function runHidden(command: string[]): Promise<number> {
+  return Bun.spawn(command, { stdin: 'ignore', stdout: 'ignore', stderr: 'ignore', windowsHide: true }).exited;
+}
+
+async function runChecked(command: string[]): Promise<void> {
+  const code = await runHidden(command);
+  if (code !== 0) {
+    throw new Error(`${command[0]} stopped with code ${code}`);
+  }
+}
+
 export const windows: Platform = {
   canPickFolder: true,
   async openBrowser(url) {
@@ -43,21 +55,20 @@ export const windows: Platform = {
     return (await runPowerShell(PICK_FOLDER_SCRIPT)).trim() || null;
   },
   async hideDirectory(path) {
-    await Bun.$`attrib +h ${path}`.quiet();
+    await runChecked(['attrib', '+h', path]);
   },
   async installShortcut(executable, icon) {
     await runPowerShell(SHORTCUT_SCRIPT, { HOME_THEATER_EXECUTABLE: executable, HOME_THEATER_ICON: icon });
   },
   async setAutostart(executable, _icon, isEnabled) {
     if (isEnabled) {
-      await Bun.$`reg add ${RUN_KEY} /v ${RUN_VALUE} /t REG_SZ /d ${`"${executable}" --no-browser`} /f`.quiet();
+      const command = `"${executable}" --no-browser`;
+      await runChecked(['reg', 'add', RUN_KEY, '/v', RUN_VALUE, '/t', 'REG_SZ', '/d', command, '/f']);
     } else {
-      await Bun.$`reg delete ${RUN_KEY} /v ${RUN_VALUE} /f`.quiet().nothrow();
+      await runHidden(['reg', 'delete', RUN_KEY, '/v', RUN_VALUE, '/f']);
     }
   },
   async hasAutostart() {
-    const result = await Bun.$`reg query ${RUN_KEY} /v ${RUN_VALUE}`.quiet().nothrow();
-
-    return result.exitCode === 0;
+    return (await runHidden(['reg', 'query', RUN_KEY, '/v', RUN_VALUE])) === 0;
   },
 };

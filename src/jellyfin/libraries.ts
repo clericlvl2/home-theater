@@ -1,10 +1,12 @@
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { getFolderError } from '../checks.ts';
 import { isSamePath } from '../files.ts';
 import { LIBRARY_DIR_NAME } from '../library/files.ts';
 import { LIBRARY_FOLDERS } from '../library/links.ts';
-import type { Library, State } from '../state.ts';
+import { type Library, PATHS, type State } from '../state.ts';
+import { saveState } from '../store.ts';
 import { callJellyfin, type Session } from './client.ts';
 import { enableSubtitleDownloads } from './subtitles.ts';
 
@@ -17,37 +19,26 @@ const LIBRARY_NAMES: Record<string, Record<Section, string>> = {
 };
 const DEFAULT_LIBRARY_NAMES = { movies: 'Movies', shows: 'Shows', other: 'Other' };
 const COLLECTION_TYPES = { movies: 'movies', shows: 'tvshows', other: 'homevideos' } as const;
+/** Marks that Jellyfin may hold watch data of the current folder. */
+export const LIBRARIES_STEP = 'libraries';
 const NAME_SUFFIX = ' (Home Theater)';
-
-/** Fills the list of own libraries for the data of v0.1.0. */
-export async function findOwnLibraries(state: State, folder: string, session: Session): Promise<void> {
-  if (state.libraries.length > 0) {
-    return;
-  }
-
-  const wanted = getWantedLibraries(state, folder);
-  const existing = await listLibraries(session);
-  state.libraries = existing.flatMap((library) => {
-    const own = wanted.find(({ path }) => hasLocation(library, path));
-
-    return own ? [{ name: library.Name, path: own.path }] : [];
-  });
-}
 
 /** Removes own libraries. Without a server, leaves it to the next start. */
 export async function removeLibraries(state: State, folder: string, session: Session | null): Promise<void> {
-  state.completedSteps = state.completedSteps.filter((step) => step !== 'libraries');
+  state.completedSteps = state.completedSteps.filter((step) => step !== LIBRARIES_STEP);
   state.applied = {};
+  if (state.libraries.length === 0) {
+    state.libraries = getWantedLibraries(state, folder).map(({ name, path }) => ({ name, path }));
+  }
+  await saveState(state, PATHS.state);
   if (!session) {
-    if (state.libraries.length === 0) {
-      state.libraries = getWantedLibraries(state, folder).map(({ name, path }) => ({ name, path }));
-    }
     return;
   }
 
   await removeListed(state, session, state.libraries);
 }
 
+/** Compares the libraries with Jellyfin and adds the missing ones. */
 export async function addLibraries(state: State, folder: string, session: Session): Promise<void> {
   const wanted = getWantedLibraries(state, folder);
   await removeListed(
@@ -58,13 +49,20 @@ export async function addLibraries(state: State, folder: string, session: Sessio
 
   const existing = await listLibraries(session);
   const names = new Set(existing.map(({ Name }) => Name.toLowerCase()));
-  state.libraries = state.libraries.filter((library) => existing.some((item) => isSameLibrary(item, library)));
+  const recorded = state.libraries;
+  state.libraries = wanted.flatMap(({ path }) => {
+    const isRecorded = (item: ServerLibrary) => recorded.some((library) => isSameLibrary(item, library));
+    const inPlace = existing.filter((item) => hasLocation(item, path));
+    const own = inPlace.find(isRecorded) ?? inPlace[0];
 
-  for (const { name, type, path } of wanted) {
-    if (state.libraries.some((library) => isSamePath(library.path, path))) {
-      continue;
-    }
+    return own ? [{ name: own.Name, path }] : [];
+  });
+  const missing = wanted.filter(({ path }) => !state.libraries.some((library) => isSamePath(library.path, path)));
+  if (missing.length > 0 && (await getFolderError(folder))) {
+    throw new Error(`Folder unavailable: ${folder}`);
+  }
 
+  for (const { name, type, path } of missing) {
     const freeName = names.has(name.toLowerCase()) ? `${name}${NAME_SUFFIX}` : name;
     await mkdir(path, { recursive: true });
     const query = new URLSearchParams({
@@ -86,9 +84,10 @@ export async function addLibraries(state: State, folder: string, session: Sessio
       },
     });
     state.libraries.push({ name: freeName, path });
+    await saveState(state, PATHS.state);
   }
 
-  if (state.hasSubtitleAccount) {
+  if (missing.length > 0 && state.hasSubtitleAccount) {
     await enableSubtitleDownloads(session, state.language);
   }
 }

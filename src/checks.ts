@@ -77,18 +77,18 @@ export async function isFilmDatabaseAvailable(): Promise<boolean> {
   );
 }
 
-/** Picks one address for other devices, the most common networks first. */
+/** Picks one address, the most common networks first. */
 export function getLocalAddress(
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
 ): string | null {
   const getRank = (address: string) => PRIVATE_NETWORKS.findIndex((network) => network.test(address));
-  const [first] = Object.entries(interfaces)
-    .filter(([name]) => !VIRTUAL_INTERFACE.test(name))
-    .flatMap(([, addresses]) => addresses ?? [])
+  const candidates = Object.entries(interfaces)
+    .flatMap(([name, addresses]) =>
+      (addresses ?? []).map((item) => ({ ...item, isVirtual: VIRTUAL_INTERFACE.test(name) })),
+    )
     .filter(({ family, internal, netmask }) => family === 'IPv4' && !internal && netmask !== SINGLE_HOST_MASK)
-    .map(({ address }) => address)
-    .filter((address) => getRank(address) >= 0)
-    .sort((a, b) => getRank(a) - getRank(b));
+    .filter(({ address }) => getRank(address) >= 0)
+    .sort((a, b) => Number(a.isVirtual) - Number(b.isVirtual) || getRank(a.address) - getRank(b.address));
 
-  return first ?? null;
+  return candidates[0]?.address ?? null;
 }

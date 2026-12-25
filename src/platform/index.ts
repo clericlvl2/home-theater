@@ -1,9 +1,9 @@
-import { chmod, copyFile, mkdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, realpath, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import iconFile from '../assets/icon.ico' with { type: 'file' };
 import imageFile from '../assets/icon.png' with { type: 'file' };
-import { exists, renameWithRetry } from '../files.ts';
+import { exists, isSamePath, renameWithRetry } from '../files.ts';
 import { logError } from '../log.ts';
 import { IS_WINDOWS, PATHS } from '../state.ts';
 import { linux } from './linux.ts';
@@ -27,48 +27,67 @@ const EXECUTABLE_MODE = 0o755;
 const TIME_PRECISION_MS = 2_000;
 const IS_COMPILED = !/^bun(?:\.exe)?$/i.test(basename(process.execPath));
 
+export type Installation = { executable: string | null; isCurrent: boolean };
+
 /** Copies the app, because the downloaded file may be deleted. */
-export async function installExecutable(): Promise<string | null> {
+export async function installExecutable(timeoutMs?: number): Promise<Installation> {
   if (!IS_COMPILED) {
-    return null;
+    return { executable: null, isCurrent: true };
   }
 
+  let isCurrent = true;
   try {
     await mkdir(PATHS.app, { recursive: true });
     await writeFile(INSTALLED_ICON, await Bun.file(IS_WINDOWS ? iconFile : imageFile).bytes());
-    if (process.execPath !== INSTALLED_EXECUTABLE) {
-      await replaceExecutable();
+    if (!(await isInstalledCopy())) {
+      await replaceExecutable(timeoutMs);
     }
   } catch (error) {
     logError(error);
+    isCurrent = false;
   }
 
-  return (await exists(INSTALLED_EXECUTABLE)) ? INSTALLED_EXECUTABLE : null;
+  return { executable: (await exists(INSTALLED_EXECUTABLE)) ? INSTALLED_EXECUTABLE : null, isCurrent };
 }
 
 /** Finds an installed copy other than the running file. */
 export async function findOtherExecutable(): Promise<string | null> {
-  const isOther = IS_COMPILED && process.execPath !== INSTALLED_EXECUTABLE;
+  const isOther = IS_COMPILED && (await exists(INSTALLED_EXECUTABLE)) && !(await isInstalledCopy());
 
-  return isOther && (await exists(INSTALLED_EXECUTABLE)) ? INSTALLED_EXECUTABLE : null;
+  return isOther ? INSTALLED_EXECUTABLE : null;
+}
+
+/** Compares real paths, because the data path may contain a symlink. */
+async function isInstalledCopy(): Promise<boolean> {
+  const [current, installed] = await Promise.all([
+    realpath(process.execPath),
+    realpath(INSTALLED_EXECUTABLE).catch(() => null),
+  ]);
+
+  return installed !== null && isSamePath(current, installed);
 }
 
 /** Replaces the installed copy. The old one may still be closing. */
-async function replaceExecutable(): Promise<void> {
-  const [current, installed] = await Promise.all([
-    stat(process.execPath),
-    stat(INSTALLED_EXECUTABLE).catch(() => null),
-  ]);
-  const isSameTime = Math.abs((installed?.mtimeMs ?? 0) - current.mtimeMs) < TIME_PRECISION_MS;
-  if (isSameTime && installed?.size === current.size) {
+async function replaceExecutable(timeoutMs?: number): Promise<void> {
+  if (await isCopy(INSTALLED_EXECUTABLE)) {
     return;
   }
 
   const draft = `${INSTALLED_EXECUTABLE}.new`;
-  await copyFile(process.execPath, draft);
-  await utimes(draft, current.atime, current.mtime);
-  if (!IS_WINDOWS) {
-    await chmod(draft, EXECUTABLE_MODE);
+  if (!(await isCopy(draft))) {
+    const { atime, mtime } = await stat(process.execPath);
+    await copyFile(process.execPath, draft);
+    if (!IS_WINDOWS) {
+      await chmod(draft, EXECUTABLE_MODE);
+    }
+    await utimes(draft, atime, mtime);
   }
-  await renameWithRetry(draft, INSTALLED_EXECUTABLE);
+  await renameWithRetry(draft, INSTALLED_EXECUTABLE, timeoutMs);
+}
+
+/** Compares size and time. The time is set last, so the copy is whole. */
+async function isCopy(path: string): Promise<boolean> {
+  const [current, copy] = await Promise.all([stat(process.execPath), stat(path).catch(() => null)]);
+
+  return copy?.size === current.size && Math.abs(copy.mtimeMs - current.mtimeMs) < TIME_PRECISION_MS;
 }

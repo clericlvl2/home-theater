@@ -2,7 +2,8 @@ import { chmod, mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 
 import { version } from '../package.json';
-import { FIRST_NAMING_RULES, NAMING_RULES } from './library/keys.ts';
+import { renameWithRetry } from './files.ts';
+import { FIRST_NAMING_RULES, LIBRARY_DIR_NAME, NAMING_RULES } from './library/keys.ts';
 import { logError } from './log.ts';
 import {
   type Candidate,
@@ -67,8 +68,8 @@ export function saveState(state: State, file: string): Promise<void> {
     const draft = `${file}.new`;
     await mkdir(dirname(file), { recursive: true });
     await writeDurably(draft, content);
-    await rename(file, `${file}.bak`).catch(ignoreMissing);
-    await rename(draft, file);
+    await renameWithRetry(file, `${file}.bak`).catch(ignoreMissing);
+    await renameWithRetry(draft, file);
     await flushDirectory(dirname(file));
     savedContent.set(file, content);
   });
@@ -146,7 +147,7 @@ function readState(stored: Record<string, unknown>): State {
     links: links.values,
     history: history.values,
     namingRules: pick('namingRules', isCount, FIRST_NAMING_RULES),
-    staleLinks: pick('staleLinks', isTextList, []),
+    staleLinks: pick('staleLinks', isTextList, []).filter(isLibraryLink),
     unreadable: readEntries(stored.unreadable, isText).values,
   };
 }
@@ -255,6 +256,13 @@ function isEdit(value: unknown): value is Partial<Details> {
 /** Rejects paths that would lead to files outside the library. */
 function isInsideLibrary(path: string): boolean {
   return path !== '' && !isAbsolute(path) && !path.split(/[\\/]/).includes('..');
+}
+
+/** Rejects links that the app could not have made. */
+function isLibraryLink(path: string): boolean {
+  const names = path.split(/[\\/]/);
+
+  return isAbsolute(path) && names.slice(0, -1).includes(LIBRARY_DIR_NAME) && !names.includes('..');
 }
 
 function parseObject(content: string): Record<string, unknown> | null {

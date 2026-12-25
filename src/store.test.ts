@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -14,6 +14,9 @@ const WATCHED = {
   isFavorite: false,
   isSeriesFavorite: false,
 };
+/** Neither Windows nor root honours the mode of a folder. */
+const CAN_LOCK_FOLDERS = process.platform !== 'win32' && process.getuid?.() !== 0;
+const STALE_LINK = '/media/_HomeTheater/Other/Heat.mkv';
 const ZEROS = '\0'.repeat(100);
 
 let directory: string;
@@ -39,6 +42,17 @@ describe('save', () => {
     expect(await readJson(file)).toMatchObject({ folder: '/second', appVersion: version });
     expect(await readJson(`${file}.bak`)).toMatchObject({ folder: '/first' });
     expect((await readdir(directory)).sort()).toEqual(['state.json', 'state.json.bak']);
+  });
+
+  test.if(CAN_LOCK_FOLDERS)('waits while a file is locked', async () => {
+    const state = await loadState(file);
+    await saveState(state, file);
+    await writeFile(`${file}.new`, '');
+    await chmod(directory, 0o500);
+    setTimeout(() => void chmod(directory, 0o700), 200);
+    await saveState({ ...state, folder: '/media' }, file);
+
+    expect(await readJson(file)).toMatchObject({ folder: '/media' });
   });
 
   test('writes nothing without changes', async () => {
@@ -94,6 +108,7 @@ test('drops only damaged fields and entries', async () => {
       },
       edits: { good: { title: 'Mine', year: null }, bad: { genres: 'one' } },
       history: { good: WATCHED, bad: { ...WATCHED, playCount: '1' } },
+      staleLinks: [STALE_LINK, 'Other/Heat.mkv', '/media/Heat.mkv', '/media/_HomeTheater', `${STALE_LINK}/../../../x`],
       links: { 'Other/Heat.mkv': '/media/Heat.mkv', '../Heat.mkv': '/media/Heat.mkv', bad: 1 },
     }),
   );
@@ -102,6 +117,7 @@ test('drops only damaged fields and entries', async () => {
   expect(state).toMatchObject({ folder: '/media', port: 8096, namingRules: 1, appVersion: null, libraries: [] });
   expect(Object.keys(state.decisions)).toEqual(['good', 'filled']);
   expect(state.edits).toEqual({ good: { title: 'Mine', year: null } });
+  expect(state.staleLinks).toEqual([STALE_LINK]);
   expect(state.history).toEqual({ good: WATCHED });
   expect(state.links).toEqual({ 'Other/Heat.mkv': '/media/Heat.mkv' });
   expect(state).not.toHaveProperty('unknown');

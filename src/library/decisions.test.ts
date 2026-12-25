@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 
 import type { Decision, State } from '../state.ts';
 import { loadState } from '../store.ts';
+import { NOTHING_WATCHED } from '../watchData.ts';
 import { forgetFailedSearches, upgradeDecisions } from './decisions.ts';
-import oldNames from './fixtures/v0.1.0.json';
 import { groupUnits, type Unit } from './match.ts';
 import { parseVideos } from './parse.ts';
-import { createVideoFiles } from './testVideos.ts';
+import { createVideoFiles, OLD_NAMES, toNative } from './testVideos.ts';
 
 const TODAY = new Date('2026-12-25');
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -29,7 +29,7 @@ function upgrade(paths: string[], now = TODAY, isHeld = (_: string) => false): U
 }
 
 describe('every key of v0.1.0 keeps its match and edits', () => {
-  const cases = oldNames.flatMap(({ files, units }) => units.map(({ key }) => [key, files] as const));
+  const cases = OLD_NAMES.flatMap(({ files, units }) => units.map(({ key }) => [key, files] as const));
   test.each(cases)('%s', (key, files) => {
     state.decisions[key] = createMatch('7');
     state.edits[key] = { title: 'Mine' };
@@ -80,8 +80,18 @@ test('forgets missing videos after 30 days', () => {
   expect(state.orphans).toEqual({});
 });
 
+test('forgets the history of missing videos after 30 days', () => {
+  const watched = { ...NOTHING_WATCHED, isPlayed: true };
+  state.history = { 'Heat.mkv': watched, 'Alien.mkv': watched };
+  upgrade(['Alien.mkv']);
+  expect(Object.keys(state.history)).toHaveLength(2);
+
+  upgrade(['Alien.mkv'], new Date(TODAY.getTime() + 31 * DAY_MS));
+  expect(state.history).toEqual({ 'Alien.mkv': watched });
+});
+
 test('does not count the days of unreadable folders', () => {
-  state.decisions['movie:Closed/Heat.mkv'] = createMatch('5');
+  state.decisions[toNative('movie:Closed/Heat.mkv')] = createMatch('5');
   upgrade([], TODAY, () => true);
 
   expect(state.orphans).toEqual({});
@@ -101,7 +111,7 @@ test('searches again once after a change of the naming rules', () => {
 });
 
 test('takes the match of files without a title', () => {
-  state.decisions['series:Show/Season 1:s01e02'] = createMatch('5');
+  state.decisions[toNative('series:Show/Season 1:s01e02')] = createMatch('5');
   const [unit] = upgrade(['Show/Season 1/S01E01.mkv', 'Show/Season 1/S01E02.mkv']);
 
   expect(state.decisions).toEqual({ [unit!.key]: createMatch('5') });

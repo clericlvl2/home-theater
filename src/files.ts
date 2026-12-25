@@ -1,4 +1,4 @@
-import { access, rename } from 'node:fs/promises';
+import { access, open, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { IS_WINDOWS } from './state.ts';
@@ -16,8 +16,8 @@ export async function exists(path: string): Promise<boolean> {
 }
 
 /** Repeats the rename: an antivirus may hold new files for seconds. */
-export async function renameWithRetry(from: string, to: string): Promise<void> {
-  const deadline = Date.now() + RENAME_TIMEOUT_MS;
+export async function renameWithRetry(from: string, to: string, timeoutMs = RENAME_TIMEOUT_MS): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       await rename(from, to);
@@ -29,6 +29,19 @@ export async function renameWithRetry(from: string, to: string): Promise<void> {
       await Bun.sleep(RENAME_RETRY_MS);
     }
   }
+}
+
+/** Replaces a file in one step: a crash must not leave half of it. */
+export async function replaceFile(path: string, content: string | Uint8Array): Promise<void> {
+  const draft = `${path}.new`;
+  const output = await open(draft, 'w');
+  try {
+    await output.writeFile(content);
+    await output.sync();
+  } finally {
+    await output.close();
+  }
+  await renameWithRetry(draft, path);
 }
 
 export function getErrorCode(error: unknown): string {

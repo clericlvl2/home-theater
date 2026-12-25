@@ -1,9 +1,9 @@
-import { readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 import iconFile from '../assets/icon.ico' with { type: 'file' };
 import imageFile from '../assets/icon.png' with { type: 'file' };
-import { exists, renameWithRetry } from '../files.ts';
+import { replaceFile } from '../files.ts';
 import { VIEWER_NAME } from '../jellyfin/client.ts';
 import { RUNTIME } from './manifest.ts';
 
@@ -62,8 +62,8 @@ const FIRST_BUNDLE_EDITS: Edit[] = [{ original: `"${CHUNK_HASH}"`, patched: `"${
 /** Patches the web client of Jellyfin 12.4. See CONTRIBUTING.md. */
 export async function enableAutoSignIn(): Promise<void> {
   const [index, bundle, chunk] = await Promise.all([
-    readOriginal(INDEX_FILE, FIRST_INDEX_EDITS),
-    readOriginal(BUNDLE_FILE, FIRST_BUNDLE_EDITS),
+    readOriginal(INDEX_FILE, INDEX_EDITS, FIRST_INDEX_EDITS),
+    readOriginal(BUNDLE_FILE, BUNDLE_EDITS, FIRST_BUNDLE_EDITS),
     readFile(join(WEB_DIR, `session-login.${CHUNK_HASH}.chunk.js`), 'utf8'),
   ]);
   const patchedIndex = applyEdits(index, INDEX_EDITS);
@@ -79,14 +79,14 @@ export async function enableAutoSignIn(): Promise<void> {
   await replaceFile(INDEX_FILE, patchedIndex);
 }
 
-/** Reads the kept original. Without one, undoes the edits of v0.1.0. */
-async function readOriginal(file: string, firstEdits: Edit[]): Promise<string> {
-  const copy = getOriginalPath(file);
-  if (await exists(copy)) {
-    return readFile(copy, 'utf8');
+/** Reads the kept original. Without a valid one, undoes the edits. */
+async function readOriginal(file: string, edits: Edit[], firstEdits: Edit[]): Promise<string> {
+  const copy = await readFile(getOriginalPath(file), 'utf8').catch(() => '');
+  if (edits.every((edit) => hasOnce(copy, edit.original))) {
+    return copy;
   }
 
-  return firstEdits.reduce(
+  return [...edits, ...firstEdits].reduce(
     (text, { original, patched }) => text.replace(patched, () => original),
     await readFile(file, 'utf8'),
   );
@@ -94,7 +94,7 @@ async function readOriginal(file: string, firstEdits: Edit[]): Promise<string> {
 
 async function keepOriginal(file: string, content: string): Promise<void> {
   const copy = getOriginalPath(file);
-  if (!(await exists(copy))) {
+  if ((await readFile(copy, 'utf8').catch(() => null)) !== content) {
     await replaceFile(copy, content);
   }
 }
@@ -103,19 +103,16 @@ function getOriginalPath(file: string): string {
   return `${file}.orig`;
 }
 
-/** Writes a draft first: a crash must not leave half a file. */
-async function replaceFile(file: string, content: string | Uint8Array): Promise<void> {
-  const draft = `${file}.new`;
-  await writeFile(draft, content);
-  await renameWithRetry(draft, file);
-}
-
 function applyEdits(text: string, edits: Edit[]): string {
   return edits.reduce((result, { original, patched }) => {
-    if (result.split(original).length !== 2) {
+    if (!hasOnce(result, original)) {
       throw new Error(`Unexpected Jellyfin web client: ${original.slice(0, 40)}`);
     }
 
     return result.replace(original, () => patched);
   }, text);
+}
+
+function hasOnce(text: string, part: string): boolean {
+  return text.split(part).length === 2;
 }

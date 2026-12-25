@@ -4,10 +4,13 @@ import { saveState } from '../store.ts';
 import { detectAcceleration } from './acceleration.ts';
 import { ADMIN_NAME, signInAsAdmin, setUpViewer } from './accounts.ts';
 import { callJellyfin, JellyfinError, type Session } from './client.ts';
-import { addLibraries, findOwnLibraries } from './libraries.ts';
+import { addLibraries, LIBRARIES_STEP } from './libraries.ts';
 
 const SERVER_NAME = 'Home Theater';
 const FORBIDDEN = 403;
+const DEFAULT_ACCELERATION = 'none';
+const ANY_ORIGIN = '*';
+const ORIGINS_STEP = 'origins';
 const CONTROL_ORIGIN = `http://127.0.0.1:${CONTROL_PORT}`;
 
 export async function setUpServer(state: State, folder: string, baseUrl: string): Promise<Session> {
@@ -18,21 +21,17 @@ export async function setUpServer(state: State, folder: string, baseUrl: string)
     '/System/Info/Public',
   );
   if (!StartupWizardCompleted) {
-    state.completedSteps = [];
-    state.libraries = [];
+    Object.assign(state, { completedSteps: [], libraries: [], applied: {}, acceleration: null });
     await completeWizard(state, guest);
   }
 
   const session = await signInAsAdmin(state, baseUrl);
   await setUpViewer(session).catch(logError);
   await updateAcceleration(state, session).catch(logError);
-  await limitOrigins(session).catch(logError);
+  await limitOrigins(state, session).catch(logError);
 
-  await findOwnLibraries(state, folder, session);
-  if (!state.completedSteps.includes('libraries')) {
-    await addLibraries(state, folder, session);
-    state.completedSteps.push('libraries');
-  }
+  await addLibraries(state, folder, session);
+  completeStep(state, LIBRARIES_STEP);
   await saveState(state, PATHS.state);
 
   return session;
@@ -58,10 +57,14 @@ async function completeWizard(state: State, guest: Session): Promise<void> {
   await callJellyfin(guest, 'POST', '/Startup/Complete');
 }
 
-/** Checks the encoder at each start: the graphics card may change. */
+/** Checks the encoder at each start, unless the user chose another. */
 async function updateAcceleration(state: State, session: Session): Promise<void> {
-  const acceleration = await detectAcceleration();
   const encoding = await callJellyfin<Record<string, unknown>>(session, 'GET', '/System/Configuration/encoding');
+  if (encoding.HardwareAccelerationType !== (state.acceleration ?? DEFAULT_ACCELERATION)) {
+    return;
+  }
+
+  const acceleration = await detectAcceleration();
   if (encoding.HardwareAccelerationType !== acceleration) {
     await callJellyfin(session, 'POST', '/System/Configuration/encoding', {
       ...encoding,
@@ -71,11 +74,21 @@ async function updateAcceleration(state: State, session: Session): Promise<void>
   state.acceleration = acceleration;
 }
 
-/** Sets one origin, because an empty list allows every site. */
-async function limitOrigins(session: Session): Promise<void> {
+/** Sets one origin once, because by default every site is allowed. */
+async function limitOrigins(state: State, session: Session): Promise<void> {
+  if (state.completedSteps.includes(ORIGINS_STEP)) {
+    return;
+  }
+
   const configuration = await callJellyfin<{ CorsHosts?: string[] }>(session, 'GET', '/System/Configuration');
-  const { CorsHosts: hosts = [] } = configuration;
-  if (hosts.length !== 1 || hosts[0] !== CONTROL_ORIGIN) {
+  if ((configuration.CorsHosts ?? []).every((host) => host === ANY_ORIGIN)) {
     await callJellyfin(session, 'POST', '/System/Configuration', { ...configuration, CorsHosts: [CONTROL_ORIGIN] });
+  }
+  completeStep(state, ORIGINS_STEP);
+}
+
+function completeStep(state: State, name: string): void {
+  if (!state.completedSteps.includes(name)) {
+    state.completedSteps.push(name);
   }
 }

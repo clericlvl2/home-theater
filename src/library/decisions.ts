@@ -1,10 +1,14 @@
 import type { State } from '../state.ts';
-import { getFilmKey, getSeriesKey, NAMING_RULES } from './keys.ts';
+import { mergeWatchData } from '../watchData.ts';
+import { getFilmKey, getHistoryKey, getSeriesKey, NAMING_RULES } from './keys.ts';
 import type { Unit } from './match.ts';
 
 const ORPHAN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
+const SERIES_PREFIX = 'series:';
 const WORD_START = /^[\p{L}\p{N}]/u;
 
+/** New relative paths of moved files by their old ones. */
+export type Moves = Map<string, string>;
 export type KnownVideos = Pick<State, 'decisions' | 'edits'>;
 
 /** Tells whether losing the entry would lose a match or an edit. */
@@ -12,6 +16,13 @@ export function hasChoice({ decisions, edits }: KnownVideos, key: string): boole
   const status = decisions[key]?.status;
 
   return status === 'matched' || status === 'filled' || edits[key] !== undefined;
+}
+
+/** Leaves out automatic matches: new naming rules may improve them. */
+export function hasUserChoice({ decisions, edits }: KnownVideos, key: string): boolean {
+  const decision = decisions[key];
+
+  return (decision?.isManual === true && decision.status !== 'unmatched') || edits[key] !== undefined;
 }
 
 /** Compares videos that may become one film. */
@@ -40,6 +51,49 @@ export function forgetFailedSearches(state: State): void {
   state.namingRules = NAMING_RULES;
 }
 
+/** Carries the entries of moved files, before the new names are read. */
+export function moveFilmEntries(state: State, moves: Moves): void {
+  const moved = [...moves].map(([from, to]) => {
+    const key = getFilmKey(from);
+    const entries = { decision: state.decisions[key], edits: state.edits[key], history: state.history[from] };
+    forget(state, key);
+    delete state.history[from];
+
+    return { ...entries, to };
+  });
+
+  for (const { decision, edits, history, to } of moved) {
+    const key = getFilmKey(to);
+    if (decision || edits) {
+      forget(state, key);
+      Object.assign(state.decisions, decision && { [key]: decision });
+      Object.assign(state.edits, edits && { [key]: edits });
+    }
+    if (history) {
+      state.history[to] = mergeWatchData(history, state.history[to]);
+    }
+  }
+}
+
+/** Copies the entries of a series: some episodes may have stayed. */
+export function moveSeriesEntries(state: State, moves: Moves, oldUnits: Unit[], units: Unit[]): void {
+  const oldKeys = new Map(oldUnits.flatMap(({ key, videos }) => videos.map(({ file }) => [file.relativePath, key])));
+  const oldPaths = new Map([...moves].map(([from, to]) => [to, from]));
+  const seriesUnits = units.filter(({ kind, key }) => kind === 'series' && !hasChoice(state, key));
+
+  for (const { key, videos } of seriesUnits) {
+    const oldKey = videos
+      .map(({ file }) => oldKeys.get(oldPaths.get(file.relativePath) ?? ''))
+      .find((candidate) => candidate?.startsWith(SERIES_PREFIX) && candidate !== key);
+    if (oldKey) {
+      const decision = state.decisions[oldKey];
+      const edits = state.edits[oldKey];
+      Object.assign(state.decisions, decision && { [key]: decision });
+      Object.assign(state.edits, edits && { [key]: edits });
+    }
+  }
+}
+
 /** Moves decisions and edits to the new keys of their videos. */
 export function upgradeDecisions(state: State, units: Unit[], now: Date, isHeld: (key: string) => boolean): void {
   const keys = new Set(units.map(({ key }) => key));
@@ -49,7 +103,8 @@ export function upgradeDecisions(state: State, units: Unit[], now: Date, isHeld:
     }
   }
 
-  removeOrphans(state, keys, now, isHeld);
+  const paths = units.flatMap(({ videos }) => videos.map(({ file }) => getHistoryKey(file.relativePath)));
+  removeOrphans(state, new Set([...keys, ...paths]), now, isHeld);
 }
 
 function getOldKeys(state: State, { key, kind, title, videos }: Unit, keys: Set<string>): string[] {
@@ -99,7 +154,13 @@ function hasDecision({ decisions }: State, key: string): boolean {
 
 /** Keeps the entries of missing videos for a while: they may return. */
 function removeOrphans(state: State, keys: Set<string>, now: Date, isHeld: (key: string) => boolean): void {
-  const known = new Set([...Object.keys(state.decisions), ...Object.keys(state.edits), ...Object.keys(state.orphans)]);
+  const pathByHistoryKey = new Map(Object.keys(state.history).map((path) => [getHistoryKey(path), path]));
+  const known = new Set([
+    ...Object.keys(state.decisions),
+    ...Object.keys(state.edits),
+    ...Object.keys(state.orphans),
+    ...pathByHistoryKey.keys(),
+  ]);
   for (const key of known) {
     if (keys.has(key) || isHeld(key)) {
       delete state.orphans[key];
@@ -109,6 +170,7 @@ function removeOrphans(state: State, keys: Set<string>, now: Date, isHeld: (key:
     state.orphans[key] ??= now.toISOString();
     if (now.getTime() - Date.parse(state.orphans[key]) > ORPHAN_LIFETIME_MS) {
       forget(state, key);
+      delete state.history[pathByHistoryKey.get(key) ?? ''];
     }
   }
 }

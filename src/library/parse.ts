@@ -1,6 +1,6 @@
 import { dirname, extname } from 'node:path';
 
-import { hasChoice, hasDifferentChoices, type KnownVideos } from './decisions.ts';
+import { hasChoice, hasDifferentChoices, hasUserChoice, type KnownVideos } from './decisions.ts';
 import type { VideoFile } from './files.ts';
 import { getFilmKey, getSeriesKey } from './keys.ts';
 
@@ -70,7 +70,7 @@ export function parseVideos(files: VideoFile[], known: KnownVideos = NOTHING_KNO
   );
   const isEpisode = ({ file, episode }: (typeof drafts)[number]): boolean =>
     episode !== null &&
-    !hasChoice(known, getFilmKey(file.relativePath)) &&
+    !hasUserChoice(known, getFilmKey(file.relativePath)) &&
     (!episode.needsSiblings || siblings.get(getGroupKey(file, episode.title))! >= MIN_EPISODES_WITHOUT_SEASON);
   const parts = findParts(drafts.filter((draft) => !isEpisode(draft)).map(({ file }) => file), known);
 

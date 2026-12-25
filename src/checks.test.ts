@@ -31,3 +31,10 @@ test('leaves out virtual, internal and single host interfaces', () => {
     }),
   ).toBe('10.0.0.5');
 });
+
+test('uses a virtual interface only without a better one', () => {
+  const external = { 'vEthernet (External)': createInterface('192.168.1.7') };
+
+  expect(getLocalAddress(external)).toBe('192.168.1.7');
+  expect(getLocalAddress({ ...external, eth0: createInterface('172.16.0.2') })).toBe('172.16.0.2');
+});
