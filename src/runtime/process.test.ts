@@ -40,9 +40,9 @@ describe.skipIf(IS_WINDOWS)('server process', () => {
   afterEach(() => rm(RUNTIME.server, { force: true }));
 
   test('kills a leftover that ignores the stop signal', async () => {
-    await copyFile('/bin/sleep', RUNTIME.server);
+    await copyFile('/bin/sh', RUNTIME.server);
     await chmod(RUNTIME.server, 0o755);
-    const leftover = Bun.spawn(['sh', '-c', `trap '' TERM; exec '${RUNTIME.server}' 60`]);
+    const leftover = Bun.spawn([RUNTIME.server, '-c', "trap '' TERM; while :; do sleep 1; done"]);
     const other = Bun.spawn(['sleep', '60']);
     await Bun.sleep(200);
     await stopLeftover(500);
@@ -58,7 +58,7 @@ describe.skipIf(IS_WINDOWS)('server process', () => {
     const draft = `${PATHS.state}.new`;
     await mkdir(draft);
 
-    expect(startServer(state, new AbortController().signal, () => undefined)).rejects.toThrow('EISDIR');
+    await expect(startServer(state, new AbortController().signal, () => undefined)).rejects.toThrow('EISDIR');
     await rm(draft, { recursive: true });
 
     expect(state.serverPid).toBeNumber();
