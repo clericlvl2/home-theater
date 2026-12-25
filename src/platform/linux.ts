@@ -1,0 +1,54 @@
+import { access, mkdir, rm, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+import type { Platform } from './index.ts';
+
+const ENTRY_NAME = 'home-theater.desktop';
+const MENU_FILE = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'applications', ENTRY_NAME);
+const AUTOSTART_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'autostart', ENTRY_NAME);
+
+function getEntry(executable: string, args: string): string {
+  return `[Desktop Entry]
+Type=Application
+Name=Home Theater
+Comment=Home media server
+Comment[ru]=Домашний кинотеатр
+Exec="${executable}"${args}
+Icon=video-display
+Categories=AudioVideo;Video;
+Terminal=false
+`;
+}
+
+async function writeEntry(file: string, content: string): Promise<void> {
+  await mkdir(join(file, '..'), { recursive: true });
+  await writeFile(file, content);
+}
+
+export const linux: Platform = {
+  async openBrowser(url) {
+    await Bun.$`xdg-open ${url}`.quiet().nothrow();
+  },
+  async pickFolder() {
+    const result = await Bun.$`zenity --file-selection --directory --title=${'Home Theater'}`.quiet().nothrow();
+
+    return result.exitCode === 0 ? result.text().trim() : null;
+  },
+  async installShortcut(executable) {
+    await writeEntry(MENU_FILE, getEntry(executable, ''));
+  },
+  async setAutostart(executable, isEnabled) {
+    if (isEnabled) {
+      await writeEntry(AUTOSTART_FILE, getEntry(executable, ' --no-browser'));
+    } else {
+      await rm(AUTOSTART_FILE, { force: true });
+    }
+  },
+  async hasAutostart() {
+    return access(AUTOSTART_FILE).then(
+      () => true,
+      () => false,
+    );
+  },
+};
