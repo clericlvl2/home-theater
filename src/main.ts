@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 
 import QRCode from 'qrcode';
 
+import { version } from '../package.json';
 import { App } from './app.ts';
 import { listVideoFiles } from './library/files.ts';
 import { parseVideos } from './library/parse.ts';
@@ -15,6 +16,8 @@ const PAGE_URL = `http://${HOST}:${PORT}/`;
 const BUNDLED_PAGE_PATH = '/page';
 const ALLOWED_ORIGINS = new Set([`http://${HOST}:${PORT}`, `http://localhost:${PORT}`]);
 const EXIT_DELAY_MS = 500;
+const STOP_TIMEOUT_MS = 30_000;
+const STOP_POLL_MS = 500;
 const USAGE = 'Usage: home-theater [--no-browser] | home-theater parse <folder>';
 
 async function printParsedNames(folder: string): Promise<void> {
@@ -114,15 +117,40 @@ function serve(app: App, exit: () => Promise<void>) {
   });
 }
 
-async function isAlreadyRunning(): Promise<boolean> {
+async function getRunningApp(): Promise<{ version?: string } | null> {
   return fetch(`${PAGE_URL}api/status`).then(
-    async (response) => ((await response.json()) as { app?: string }).app === 'home-theater',
-    () => false,
+    async (response) => {
+      const status = (await response.json()) as { app?: string; version?: string };
+
+      return status.app === 'home-theater' ? status : null;
+    },
+    () => null,
   );
 }
 
+/** Stops the running app of another version to take its place. */
+async function stopOtherVersion(): Promise<boolean> {
+  const deadline = Date.now() + STOP_TIMEOUT_MS;
+  void fetch(`${PAGE_URL}api/stop`, {
+    method: 'POST',
+    headers: { Origin: `http://${HOST}:${PORT}`, 'Content-Type': 'application/json' },
+    body: '{}',
+  }).catch(() => undefined);
+
+  while (Date.now() < deadline) {
+    await Bun.sleep(STOP_POLL_MS);
+    if (!(await getRunningApp())) {
+      await Bun.sleep(EXIT_DELAY_MS);
+      return true;
+    }
+  }
+
+  return false;
+}
+
 async function run(shouldOpenBrowser: boolean): Promise<void> {
-  if (await isAlreadyRunning()) {
+  const running = await getRunningApp();
+  if (running && (running.version === version || !(await stopOtherVersion()))) {
     if (shouldOpenBrowser) {
       await platform.openBrowser(PAGE_URL);
     }

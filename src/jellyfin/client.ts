@@ -1,4 +1,6 @@
-const CLIENT_HEADER = 'MediaBrowser Client="Home Theater", Device="Server", DeviceId="home-theater", Version="0.1.0"';
+import { version } from '../../package.json';
+
+const CLIENT_HEADER = `MediaBrowser Client="Home Theater", Device="Server", DeviceId="home-theater", Version="${version}"`;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export class JellyfinError extends Error {

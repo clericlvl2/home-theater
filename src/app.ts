@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 
+import { version } from '../package.json';
 import {
   canLinkFiles,
   type FolderError,
@@ -35,12 +36,12 @@ type Failure = { reason: 'download' | 'folder' | 'other'; details: string };
 
 export type AppStatus = {
   app: 'home-theater';
+  version: string;
   phase: Phase;
   progress: number | null;
   failure: Failure | null;
   notice: 'folder' | 'empty' | 'database' | null;
   folder: string | null;
-  language: string;
   urls: string[];
   isLocalOnly: boolean;
   hasSubtitleAccount: boolean;
@@ -228,12 +229,12 @@ export class App {
 
     return {
       app: 'home-theater',
+      version,
       phase: this.phase,
       progress: this.progress,
       failure: this.failure,
       notice: this.notice,
       folder: state.folder,
-      language: state.language,
       urls: (addresses.length > 0 ? addresses : [LOCAL_ADDRESS]).map((address) => `http://${address}:${state.port}`),
       isLocalOnly: addresses.length === 0,
       hasSubtitleAccount: state.hasSubtitleAccount,

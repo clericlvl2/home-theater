@@ -16,7 +16,6 @@ type PageState = {
   link: 'ok' | 'off' | 'lost';
   busy: keyof Texts['busy'] | null;
   folder: string | null;
-  language: string | null;
   folderError: FolderError | null;
   warnings: SetupWarning[];
   login: string;
@@ -38,7 +37,6 @@ const page: PageState = {
   link: 'ok',
   busy: null,
   folder: null,
-  language: null,
   folderError: null,
   warnings: [],
   login: '',
@@ -101,7 +99,6 @@ function renderPanel(content: string): string {
 
 function renderFolderForm(status: AppStatus, action: string): string {
   const folder = page.folder ?? status.folder ?? '';
-  const language = page.language ?? (status.language === 'ru' ? 'ru' : 'en');
   const warnings = page.warnings.map((warning) => `<li><p>${describeWarning(warning)}</p></li>`).join('');
 
   return `<form data-form="folder">
@@ -111,11 +108,6 @@ function renderFolderForm(status: AppStatus, action: string): string {
       ${button('pick-folder', t.pick)}
     </div>
     ${page.folderError ? `<p id="folder-error" class="error under" role="alert">${t.folderErrors[page.folderError]}</p>` : ''}
-    <label for="language">${t.descriptionLanguage}</label>
-    <select id="language">
-      <option value="ru"${language === 'ru' ? ' selected' : ''}>Русский</option>
-      <option value="en"${language === 'en' ? ' selected' : ''}>English</option>
-    </select>
     ${warnings ? `<ul class="warnings" role="alert">${warnings}</ul>` : ''}
     <div class="actions"><button class="primary" id="save"${canSave(status) ? '' : ' disabled'}>${warnings ? t.continue : action}</button></div>
   </form>`;
@@ -128,13 +120,7 @@ function describeWarning(warning: SetupWarning): string {
 }
 
 function canSave(status: AppStatus): boolean {
-  const language = status.language === 'ru' ? 'ru' : 'en';
-
-  return (
-    status.phase !== 'ready' ||
-    (page.folder ?? status.folder) !== status.folder ||
-    (page.language ?? language) !== language
-  );
+  return status.phase !== 'ready' || (page.folder ?? status.folder) !== status.folder;
 }
 
 function renderBusy(text: string, progress: number | null = null): string {
@@ -388,7 +374,7 @@ function setLanguage(next: InterfaceLanguage): void {
   localStorage.setItem(LANGUAGE_KEY, next);
   renderLanguages();
 
-  const fields = [...main.querySelectorAll<HTMLInputElement>('input[id], select[id], textarea[id]')];
+  const fields = [...main.querySelectorAll<HTMLInputElement>('input[id], textarea[id]')];
   const typed = fields.map(({ id, value }) => [id, value] as const);
   render();
   for (const [id, value] of typed) {
@@ -397,7 +383,7 @@ function setLanguage(next: InterfaceLanguage): void {
 }
 
 function open(view: View, changes: Partial<PageState> = {}): void {
-  Object.assign(page, { folder: null, language: null, folderError: null, warnings: [], formError: null }, changes, { view });
+  Object.assign(page, { folder: null, folderError: null, warnings: [], formError: null }, changes, { view });
   render(view === 'subtitles' || view === 'video' ? 'h2' : undefined);
   scrollTo(0, 0);
 }
@@ -494,7 +480,6 @@ function readDetails(): Details {
 
 function keepFolderDraft(): void {
   page.folder = getInput('folder').value;
-  page.language = getInput('language').value;
 }
 
 const ACTIONS: Record<string, (id: string) => unknown> = {
@@ -555,7 +540,7 @@ const FORMS: Record<string, () => unknown> = {
     keepFolderDraft();
     const { error, warnings, isStarted } = await send<ConfigureResult>('configure', {
       folder: page.folder,
-      language: page.language,
+      language,
       isConfirmed: page.warnings.length > 0,
     });
     if (isStarted) {
@@ -645,7 +630,7 @@ main.addEventListener('input', (event) => {
     page.filmQuery = value;
     shown = renderPage();
   }
-  if ((id === 'folder' || id === 'language') && page.status) {
+  if (id === 'folder' && page.status) {
     keepFolderDraft();
     getInput('save').disabled = !canSave(page.status);
     shown = renderPage();

@@ -38,12 +38,12 @@ small { display: block; color: var(--muted); font-size: 14px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 
-button, input:not([type='checkbox'], [type='radio']), select, textarea { min-height: 42px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text); font: inherit; }
+button, input:not([type='checkbox'], [type='radio']), textarea { min-height: 42px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--control); color: var(--text); font: inherit; }
 button { flex: none; cursor: pointer; }
 button:disabled { opacity: 0.5; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
 button.danger { background: var(--danger); border-color: var(--danger); color: #ffffff; }
-input:not([type='checkbox'], [type='radio']), select, textarea { width: 100%; background: var(--background); }
+input:not([type='checkbox'], [type='radio']), textarea { width: 100%; background: var(--background); }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 label { display: block; margin: 20px 0 6px; }
 progress { width: 100%; accent-color: var(--accent); }
