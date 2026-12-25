@@ -18,10 +18,7 @@ const AUTO_SIGN_IN = `r.getPublicUsers().then((function(t){if(!sessionStorage.ge
 const USER_CLICKED = '"false"==s?I(c,n(),a(),i,"")';
 const CLICK_SIGN_IN = `"${VIEWER_NAME}"===i||${USER_CLICKED}`;
 
-/**
- * Signs in once per browser tab: after signing out, the sign-in page is shown for the admin.
- * The chunk gets a new name because browsers cache the old one. Anchors match Jellyfin 12.4 only.
- */
+/** Anchors match Jellyfin 12.4 only, see CONTRIBUTING.md. */
 export async function enableAutoSignIn(): Promise<void> {
   const indexFile = join(WEB_DIR, 'index.html');
   const bundleFile = join(WEB_DIR, 'runtime.bundle.js');

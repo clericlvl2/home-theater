@@ -29,7 +29,6 @@ export async function listItems(session: Session): Promise<LibraryItem[]> {
   return Items;
 }
 
-/** Versions of one film share a folder and an item. */
 export function findItem(items: LibraryItem[], path: string, hasOwnFolder: boolean): LibraryItem | null {
   return (
     items.find((item) => item.Path === path) ??
@@ -55,7 +54,7 @@ export function getChanges(current: Details, next: Partial<Details>): Partial<De
   );
 }
 
-/** Locks the changed fields, so that a library scan keeps them. */
+/** Locked fields survive a library scan. */
 export async function applyEdits(session: Session, item: LibraryItem, edits: Partial<Details>): Promise<void> {
   const locks = Object.entries(LOCKABLE_FIELDS)
     .filter(([field]) => field in edits)
@@ -79,7 +78,6 @@ export async function applyEdits(session: Session, item: LibraryItem, edits: Par
   });
 }
 
-/** The locks belong to the film chosen before. */
 export async function unlockItem(session: Session, item: LibraryItem): Promise<void> {
   if (item.LockedFields?.length) {
     const full = await callJellyfin<LibraryItem>(session, 'GET', `/Items/${item.Id}`);

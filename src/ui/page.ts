@@ -361,7 +361,7 @@ function renderPage(): string {
   }
 }
 
-/** Skips equal content, so that polling does not reset the fields. */
+/** Equal content is skipped, so polling does not reset the fields. */
 function render(focus?: string): void {
   const html = renderPage();
   if (html !== shown) {
@@ -438,7 +438,6 @@ async function openVideo(key: string): Promise<void> {
   }
 }
 
-/** Leaves the form alone, so that typed text stays. */
 function updateSide(focus?: string): void {
   if (page.video) {
     document.getElementById('side')!.innerHTML = renderSide(page.video);
@@ -464,7 +463,6 @@ async function searchFilm(): Promise<void> {
   }
 }
 
-/** Choosing the current film again brings its saved fields back. */
 function chooseFilm(film: Candidate): void {
   const { video } = page;
   if (!video) {

@@ -111,7 +111,7 @@ label.first { margin-top: 0; }
 .address + h3, .address + p { margin-top: 20px; }
 .warnings { margin-top: 20px; }
 
-/* The page keeps its width and the tabs stay in place; only the second column goes beyond it. */
+/* Only the second column exceeds the page width; the tabs stay put. */
 @media (min-width: 1240px) {
   .columns { grid-template-columns: 1fr 340px; gap: 40px; margin-right: -280px; }
 }

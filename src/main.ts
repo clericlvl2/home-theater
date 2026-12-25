@@ -31,7 +31,7 @@ async function printParsedNames(folder: string): Promise<void> {
   );
 }
 
-/** The page changes local files, so other sites open in the same browser must not reach it. */
+/** The page changes local files, so other sites must not reach it. */
 function handle<Body>(action: (body: Body) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
     if (!ALLOWED_ORIGINS.has(request.headers.get('origin') ?? '')) {
@@ -46,7 +46,7 @@ function handle<Body>(action: (body: Body) => Promise<unknown>) {
   };
 }
 
-/** Script names change with every version: a cached page would ask for a missing file and stay blank. */
+/** A cached page asks for scripts of an old version and stays blank. */
 async function servePage(): Promise<Response> {
   const bundled = await fetch(new URL(BUNDLED_PAGE_PATH, PAGE_URL));
 

@@ -23,7 +23,7 @@ import { enableAutoSignIn } from './runtime/signIn.ts';
 import { type Candidate, type Details, saveState, type State, type TitleMatch } from './state.ts';
 
 const SYNC_INTERVAL_MS = 60_000;
-/** Jellyfin scans new links in the background, so edits of a moved video are applied later. */
+/** Jellyfin scans new links in the background, so edits apply later. */
 const QUICK_SYNC_INTERVAL_MS = 5_000;
 const QUICK_SYNCS_AFTER_SAVE = 12;
 const LOCAL_ADDRESS = '127.0.0.1';
@@ -109,7 +109,6 @@ export class App {
     return { error: null, warnings: [], isStarted: true };
   }
 
-  /** Versions of one film and parts of one series make one entry. */
   async getVideos(): Promise<CatalogEntry[]> {
     const entries = new Map<string, Unit>();
     for (const unit of this.units) {
@@ -266,7 +265,6 @@ export class App {
     return decision?.status === 'matched' ? decision.match : null;
   }
 
-  /** Other versions of the same film change with it. */
   private async changeMatch(unit: Unit, chosen: Candidate, details: Details): Promise<void> {
     const { state } = this;
     const oldId = this.getMatch(unit)?.tmdbId;
@@ -332,7 +330,7 @@ export class App {
       : null;
   }
 
-  /** Without links the file name cannot carry the TMDb id, so it is set on the item itself. */
+  /** Without links a file name cannot carry the TMDb id. */
   private async applyMatch(units: Unit[], { tmdbId, name, year }: TitleMatch): Promise<void> {
     const session = this.getSession();
     const items = await listItems(session);

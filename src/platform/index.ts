@@ -18,7 +18,7 @@ export const platform = IS_WINDOWS ? windows : linux;
 const INSTALLED_EXECUTABLE = join(PATHS.data, 'app', IS_WINDOWS ? 'home-theater.exe' : 'home-theater');
 const IS_COMPILED = !/^bun(?:\.exe)?$/i.test(basename(process.execPath));
 
-/** Shortcuts point to the copy, so the downloaded file can be moved or deleted. */
+/** The downloaded file may be deleted, so shortcuts point to the copy. */
 export async function installExecutable(): Promise<string | null> {
   if (!IS_COMPILED) {
     return null;

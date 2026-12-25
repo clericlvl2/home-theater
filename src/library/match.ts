@@ -62,7 +62,7 @@ export function groupUnits(videos: ParsedVideo[]): Unit[] {
   return [...units.values()];
 }
 
-/** A folder name without a year only suggests candidates: folders are often called "Clips" or "New". */
+/** A folder name without a year only suggests: it is often "Clips". */
 export async function matchUnit(session: Session, unit: Unit, language: string): Promise<Decision> {
   const seen = new Map<string, ScoredCandidate>();
   const quoted = QUOTED_TITLE.exec(unit.title)?.[1]?.trim() ?? null;
@@ -156,7 +156,7 @@ export function getShorterTitles(title: string): string[] {
   return [...new Set([title.trim(), ...(quoted ? [quoted] : []), ...shorter])];
 }
 
-/** Series names rarely carry a year, so among equal names the first one in TMDb's order wins. */
+/** Series names rarely carry a year, so TMDb's first equal name wins. */
 function pickMatch(candidates: ScoredCandidate[], title: string, { kind, year }: Unit): ScoredCandidate | null {
   if (year === null) {
     const exact = candidates.filter(
