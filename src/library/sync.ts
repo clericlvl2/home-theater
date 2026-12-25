@@ -22,7 +22,6 @@ const QUALITY = /(?<!\d)(2160|1080|720|576|480)[pi]?(?!\d)/i;
 
 export type SyncResult = { units: Unit[]; isDatabaseAvailable: boolean };
 
-/** Brings the library in line with the folder: matches new files, adds links and removes stale ones. */
 export async function syncLibrary(state: State, folder: string, session: Session): Promise<SyncResult> {
   const files = await selectReadyFiles(state, folder, await listVideoFiles(folder));
   const units = groupUnits(parseVideos(files));
@@ -45,10 +44,7 @@ export async function syncLibrary(state: State, folder: string, session: Session
   return { units, isDatabaseAvailable };
 }
 
-/**
- * Matches the units without a decision and tells whether the film database answers.
- * An empty result is saved only when the database works; otherwise the next sync tries again.
- */
+/** An empty result is saved only when TMDb answers; otherwise the next sync tries again. */
 async function matchNewUnits(state: State, units: Unit[], session: Session): Promise<boolean> {
   const newUnits = units.filter((unit) => !state.decisions[unit.key]);
   if (newUnits.length === 0) {
@@ -82,10 +78,7 @@ async function matchNewUnits(state: State, units: Unit[], session: Session): Pro
   return isAvailable && !hasFailure;
 }
 
-/**
- * Maps library paths, relative to the library folder, to the files they link to.
- * A unit filled in by the user also gets an NFO file: without it Jellyfin searches for the title itself.
- */
+/** A unit filled in by the user also gets an NFO file: without it Jellyfin searches for the title itself. */
 export async function planLinks(units: Unit[], decisions: Record<string, Decision>): Promise<Map<string, string>> {
   const planned = new Map<string, string>();
   const taken = new Set<string>();
@@ -120,7 +113,6 @@ export async function planLinks(units: Unit[], decisions: Record<string, Decisio
   return planned;
 }
 
-/** Deletes every link created in the library; the source files stay. */
 export async function removeAllLinks(state: State, folder: string): Promise<void> {
   const library = join(folder, LIBRARY_DIR_NAME);
   for (const path of Object.keys(state.links)) {
@@ -245,7 +237,7 @@ function getEpisodePath(name: string, season: number | null, episode: number | n
   return [`Season ${seasonNumber}`, `${name} S${seasonNumber}E${episodeNumber}`];
 }
 
-/** Names a unit filled in by the user; the name does not depend on the title, so edits keep the path. */
+/** The name does not depend on the title, so edits keep the path. */
 function getFilledName({ key, title }: Unit): string {
   return `${toSafeName(title)} ${Bun.hash(key).toString(36).slice(0, 8)}`;
 }

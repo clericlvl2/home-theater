@@ -1,64 +1,42 @@
 # Home Theater
 
-Домашний кинотеатр для Windows и Linux. Укажи папку с фильмами и сериалами и смотри их в браузере
-с любого устройства в домашней сети.
+Turns a folder of movies and series into a streaming library for your home network. Runs on Windows
+and Linux, plays in any browser. Powered by [Jellyfin](https://jellyfin.org), which it downloads and
+sets up itself.
 
-Библиотеку и плеер даёт [Jellyfin](https://jellyfin.org): приложение само скачивает его с
-официального сайта, настраивает и включает.
+## Install
 
-## Установка
+1. Download the file for your system from [Releases](../../releases) and run it.
+   - Windows: the file is unsigned, so choose "More info" → "Run anyway". Allow private networks if the
+     firewall asks.
+   - Linux: run `chmod +x home-theater-linux-x64` first.
+2. Pick a folder and press Start.
+3. Open the link or scan the QR code on another device. In the Jellyfin TV app, sign in as `home` with no
+   password.
 
-1. Скачай файл со страницы [Releases](../../releases):
-   `home-theater-windows-x64.exe` или `home-theater-linux-x64`.
-2. Запусти его.
-   - Windows: файл без подписи, поэтому в предупреждении нажми «Подробнее» → «Выполнить в любом
-     случае». Если Windows спросит про доступ `jellyfin` к сети, разреши частные сети.
-   - Linux: сначала `chmod +x home-theater-linux-x64`.
-3. На открывшейся странице выбери папку и нажми «Начать».
-4. Открой ссылку или QR-код на телефоне, планшете или телевизоре. Вход в браузере происходит сам. Если
-   приложение Jellyfin на телевизоре спросит логин, введи `home` без пароля.
+Requires an x64 processor, 5 GB of free space and internet access for setup, descriptions and posters.
 
-## Как пользоваться
+## Good to know
 
-- Запуск приложения включает кинотеатр, кнопка «Выключить сервер» его останавливает. Ярлык появляется в
-  меню приложений.
-- Язык страницы переключается вверху: RU или EN.
-- Новые файлы попадают в библиотеку сами в течение нескольких минут.
-- Видео, которое не удалось распознать, лежит в «Прочем». Название, год, жанры, теги и описание
-  любого видео меняются на странице приложения: «Каталог». Там же фильм можно найти
-  в базе TMDb, если он распознан неверно или не распознан.
-- Субтитры берутся из видео и из файлов `.srt` и `.ass` рядом. С аккаунтом OpenSubtitles.com
-  недостающие скачиваются сами.
+- Your files are never changed. The library is a `_HomeTheater` subfolder of hard links that takes no extra
+  space. Drives without hard links, such as exFAT, get a single list.
+- New files appear within a few minutes; deleted ones disappear.
+- Fix a wrong or missing match in the Catalog tab.
+- Do not forward port 8096 to the internet: `home` has no password.
+- To change Jellyfin settings, sign out and sign in as `admin`. The password is `adminPassword` in
+  `state.json`, stored in `%LOCALAPPDATA%\home-theater` or `~/.local/share/home-theater`.
 
-## Что происходит с файлами
+## Build
 
-- Исходные файлы не меняются. Библиотека — это подпапка `_HomeTheater` с жёсткими ссылками, она не
-  занимает места.
-- Удалишь исходный файл — он исчезнет и из библиотеки.
-- На дисках без жёстких ссылок, например exFAT, папка подключается как есть.
-- Данные приложения: `%LOCALAPPDATA%\home-theater` в Windows, `~/.local/share/home-theater` в Linux.
-
-## Доступ
-
-Кинотеатр открыт только для домашней сети, пользователь `home` входит без пароля. Не пробрасывай
-порт 8096 в интернет.
-
-Для настроек Jellyfin есть пользователь `admin`. Его пароль записан в файле `state.json` в папке данных
-приложения, поле `adminPassword`. Чтобы войти, сначала выйди из `home`.
-
-## Требования
-
-- Windows 10 или новее, либо Linux; процессор x64.
-- 5 ГБ свободного места.
-- Интернет для первого запуска, описаний и постеров.
-
-## Сборка
+Requires [Bun](https://bun.sh) 1.3.11.
 
 ```sh
 bun install
 bun run build
 ```
 
-Файлы появятся в `dist/`. Тег `v*` собирает их на GitHub и создаёт релиз.
+A `v*` tag publishes a release.
 
-Данные о фильмах предоставляет TMDB. Проект не одобрен и не сертифицирован TMDB.
+## License
+
+[MIT](LICENSE). This product uses the TMDB API but is not endorsed or certified by TMDB.

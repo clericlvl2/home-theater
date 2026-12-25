@@ -11,7 +11,6 @@ const WINDOWS_TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 't
 
 type ReportProgress = (loadedBytes: number, totalBytes: number) => void;
 
-/** Downloads, verifies and unpacks Jellyfin and ffmpeg unless they are already installed. */
 export async function installRuntime(reportProgress: ReportProgress): Promise<void> {
   const missing: Archive[] = [];
   for (const archive of RUNTIME.archives) {
@@ -37,10 +36,7 @@ export async function installRuntime(reportProgress: ReportProgress): Promise<vo
   }
 }
 
-/**
- * Writes ffmpeg launchers that load the bundled GPU drivers.
- * The variable is set here, not for Jellyfin: its .NET runtime needs the system libraries.
- */
+/** The variable is set here, not for Jellyfin: its .NET runtime needs the system libraries. */
 async function writeWrappers(): Promise<void> {
   const { directory, tools, toolsDirectory, libraries } = LINUX_WRAPPERS;
   await mkdir(directory, { recursive: true });
@@ -82,7 +78,6 @@ async function installArchive(archive: Archive, reportBytes: (bytes: number) => 
   await rm(tarball, { force: true });
 }
 
-/** Saves the data archive of a .deb package next to it and returns its path. */
 async function extractDebData(file: string): Promise<string> {
   const content = await readFile(file);
   let offset = AR_SIGNATURE_BYTES;

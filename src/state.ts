@@ -52,7 +52,6 @@ export type State = {
   unreadable: Record<string, string>;
 };
 
-/** Reads the saved state, or returns the defaults on the first run. */
 export async function loadState(): Promise<State> {
   const locale = new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).maximize();
   const defaults: State = {
@@ -84,7 +83,6 @@ export async function loadState(): Promise<State> {
 
 let pendingSave: Promise<void> = Promise.resolve();
 
-/** Saves the state; parallel calls are written one after another. */
 export function saveState(state: State): Promise<void> {
   pendingSave = pendingSave.catch(() => undefined).then(async () => {
     const draft = `${PATHS.state}.new`;

@@ -36,7 +36,6 @@ export type ParsedVideo = {
 
 type ParsedName = { title: string; year: number | null; mark: EpisodeMark | null };
 
-/** Reads the title, year and episode numbers from the names of a folder's video files. */
 export function parseVideos(files: VideoFile[]): ParsedVideo[] {
   const drafts = files.map((file) => ({ file, name: parseName(stripExtension(file.fileName), true) }));
   const videosPerFolder = countBy(files, (file) => dirname(file.path));

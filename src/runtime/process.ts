@@ -14,7 +14,6 @@ const LAST_PORT_OFFSET = 50;
 
 export type Server = { baseUrl: string; process: Bun.Subprocess };
 
-/** Starts Jellyfin and waits until it reports itself healthy. */
 export async function startServer(state: State): Promise<Server> {
   await stopLeftover(state);
   state.port = await findFreePort(state.port);
@@ -54,7 +53,6 @@ export async function startServer(state: State): Promise<Server> {
   throw new Error(`Jellyfin did not answer in ${START_TIMEOUT_MS / 1000} seconds`);
 }
 
-/** Stops Jellyfin through its API and kills it when it does not exit in time. */
 export async function stopServer(state: State, server: Server, session: Session | null): Promise<void> {
   if (session?.token) {
     await callJellyfin(session, 'POST', '/System/Shutdown').catch(() => server.process.kill());

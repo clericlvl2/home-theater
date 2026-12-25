@@ -19,7 +19,6 @@ const LIBRARY_NAMES: Record<string, Record<keyof typeof LIBRARY_FOLDERS, string>
 const DEFAULT_LIBRARY_NAMES = { movies: 'Movies', shows: 'Shows', other: 'Other' };
 const COLLECTION_TYPES = { movies: 'movies', shows: 'tvshows', other: 'homevideos' } as const;
 
-/** Runs the setup steps that are not completed yet and returns an admin session. */
 export async function setUpServer(state: State, folder: string, baseUrl: string): Promise<Session> {
   const guest: Session = { baseUrl, token: null };
 
@@ -59,7 +58,6 @@ export async function setUpServer(state: State, folder: string, baseUrl: string)
   return session;
 }
 
-/** Removes the libraries so that the next setup creates them for another folder or language. */
 export async function removeLibraries(state: State, session: Session): Promise<void> {
   const libraries = await callJellyfin<{ Name: string }[]>(session, 'GET', '/Library/VirtualFolders');
   for (const { Name } of libraries) {

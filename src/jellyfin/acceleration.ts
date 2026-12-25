@@ -29,7 +29,7 @@ const WINDOWS_TESTS: [Acceleration, string[]][] = [
   ['amf', [...TEST_INPUT, '-c:v', 'h264_amf']],
 ];
 
-/** Finds the first hardware encoder that encodes a short test clip. */
+/** Listed encoders may still fail, so each one encodes a short test clip. */
 export async function detectAcceleration(): Promise<Acceleration> {
   for (const [name, args] of IS_WINDOWS ? WINDOWS_TESTS : LINUX_TESTS) {
     const child = Bun.spawn([RUNTIME.ffmpeg, '-hide_banner', '-v', 'error', ...args, '-f', 'null', '-'], {

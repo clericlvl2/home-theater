@@ -18,7 +18,6 @@ export type LibraryItem = {
   ImageTags?: Record<string, string>;
 };
 
-/** Lists the films, series and other videos that Jellyfin has in its library. */
 export async function listItems(session: Session): Promise<LibraryItem[]> {
   const query = new URLSearchParams({
     recursive: 'true',
@@ -30,7 +29,7 @@ export async function listItems(session: Session): Promise<LibraryItem[]> {
   return Items;
 }
 
-/** Finds the item of a video file; versions of one film share a folder and an item. */
+/** Versions of one film share a folder and an item. */
 export function findItem(items: LibraryItem[], path: string, hasOwnFolder: boolean): LibraryItem | null {
   return (
     items.find((item) => item.Path === path) ??
@@ -50,14 +49,13 @@ export function toDetails(item: LibraryItem): Details {
   };
 }
 
-/** Returns the fields that differ from the current ones. */
 export function getChanges(current: Details, next: Partial<Details>): Partial<Details> {
   return Object.fromEntries(
     Object.entries(next).filter(([field, value]) => !isSameValue(current[field as keyof Details], value)),
   );
 }
 
-/** Writes the user's fields to an item and locks them, so that a library scan keeps them. */
+/** Locks the changed fields, so that a library scan keeps them. */
 export async function applyEdits(session: Session, item: LibraryItem, edits: Partial<Details>): Promise<void> {
   const locks = Object.entries(LOCKABLE_FIELDS)
     .filter(([field]) => field in edits)
@@ -81,7 +79,7 @@ export async function applyEdits(session: Session, item: LibraryItem, edits: Par
   });
 }
 
-/** Lets Jellyfin change every field again: the locks belong to the film chosen before. */
+/** The locks belong to the film chosen before. */
 export async function unlockItem(session: Session, item: LibraryItem): Promise<void> {
   if (item.LockedFields?.length) {
     const full = await callJellyfin<LibraryItem>(session, 'GET', `/Items/${item.Id}`);

@@ -8,10 +8,7 @@ const SUBSYSTEM_OFFSET = 0x5c;
 const SUBSYSTEM_GUI = 2;
 const SUBSYSTEM_CONSOLE = 3;
 
-/**
- * Marks a Windows executable as a GUI program, so that it starts without a console window.
- * Bun sets this flag only when it runs on Windows.
- */
+/** Hides the console window. Bun can do it only when it runs on Windows. */
 async function hideConsole(path: string): Promise<void> {
   const file = await open(path, 'r+');
   try {

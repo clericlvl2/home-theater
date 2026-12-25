@@ -31,10 +31,7 @@ async function printParsedNames(folder: string): Promise<void> {
   );
 }
 
-/**
- * Wraps an API handler and rejects requests from other sites.
- * The page changes local files, so a site open in the same browser must not reach it.
- */
+/** The page changes local files, so other sites open in the same browser must not reach it. */
 function handle<Body>(action: (body: Body) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
     if (!ALLOWED_ORIGINS.has(request.headers.get('origin') ?? '')) {
@@ -49,10 +46,7 @@ function handle<Body>(action: (body: Body) => Promise<unknown>) {
   };
 }
 
-/**
- * Serves the page without caching. Its script has a new name in every version,
- * so a page kept by the browser would ask for a missing file and stay blank.
- */
+/** Script names change with every version: a cached page would ask for a missing file and stay blank. */
 async function servePage(): Promise<Response> {
   const bundled = await fetch(new URL(BUNDLED_PAGE_PATH, PAGE_URL));
 

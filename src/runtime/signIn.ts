@@ -19,8 +19,7 @@ const USER_CLICKED = '"false"==s?I(c,n(),a(),i,"")';
 const CLICK_SIGN_IN = `"${VIEWER_NAME}"===i||${USER_CLICKED}`;
 
 /**
- * Makes Jellyfin's web client sign in as the viewer without a sign-in page.
- * It happens once per browser tab: after signing out, the page is shown, so that the admin can sign in.
+ * Signs in once per browser tab: after signing out, the sign-in page is shown for the admin.
  * The chunk gets a new name because browsers cache the old one. Anchors match Jellyfin 12.4 only.
  */
 export async function enableAutoSignIn(): Promise<void> {

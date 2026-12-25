@@ -1,7 +1,6 @@
 const CLIENT_HEADER = 'MediaBrowser Client="Home Theater", Device="Server", DeviceId="home-theater", Version="0.1.0"';
 const REQUEST_TIMEOUT_MS = 30_000;
 
-/** An error answer of the Jellyfin API. */
 export class JellyfinError extends Error {
   constructor(
     message: string,
@@ -13,7 +12,6 @@ export class JellyfinError extends Error {
 
 export type Session = { baseUrl: string; token: string | null };
 
-/** Calls the Jellyfin API and returns the parsed body, or null when there is none. */
 export async function callJellyfin<Result = null>(
   session: Session,
   method: 'GET' | 'POST' | 'DELETE',
@@ -36,7 +34,6 @@ export async function callJellyfin<Result = null>(
   return (text ? JSON.parse(text) : null) as Result;
 }
 
-/** Signs in and returns a session with the user's token. */
 export async function signIn(baseUrl: string, name: string, password: string): Promise<Session> {
   const result = await callJellyfin<{ AccessToken: string }>(
     { baseUrl, token: null },

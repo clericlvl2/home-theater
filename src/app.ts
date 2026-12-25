@@ -23,7 +23,7 @@ import { enableAutoSignIn } from './runtime/signIn.ts';
 import { type Candidate, type Details, saveState, type State, type TitleMatch } from './state.ts';
 
 const SYNC_INTERVAL_MS = 60_000;
-/** Jellyfin scans new links in the background, so edits of a moved video are applied a little later. */
+/** Jellyfin scans new links in the background, so edits of a moved video are applied later. */
 const QUICK_SYNC_INTERVAL_MS = 5_000;
 const QUICK_SYNCS_AFTER_SAVE = 12;
 const LOCAL_ADDRESS = '127.0.0.1';
@@ -54,7 +54,6 @@ export type VideoEntry = { key: string; kind: Unit['kind']; title: string; isMat
 export type CatalogEntry = VideoEntry & { imageUrl: string | null };
 export type VideoDetails = CatalogEntry & { tmdbId: string | null; details: Details };
 
-/** Owns the Jellyfin process and the library, and answers the control page. */
 export class App {
   private phase: Phase = 'setup';
   private progress: number | null = null;
@@ -71,7 +70,6 @@ export class App {
 
   constructor(private readonly state: State) {}
 
-  /** Prepares the shortcut and starts the server when the folder is already chosen. */
   async start(): Promise<void> {
     this.executable = await installExecutable();
     if (this.executable) {
@@ -84,12 +82,10 @@ export class App {
     }
   }
 
-  /** Starts the server again after a failure. */
   retry(): void {
     this.launchInBackground();
   }
 
-  /** Applies the folder and language; warnings stop it until the user confirms them. */
   async configure(folder: string, language: string, isConfirmed: boolean): Promise<ConfigureResult> {
     const error = await getFolderError(folder);
     if (error) {
@@ -113,7 +109,7 @@ export class App {
     return { error: null, warnings: [], isStarted: true };
   }
 
-  /** Lists the catalogue; versions of one film or parts of one series make one entry. */
+  /** Versions of one film and parts of one series make one entry. */
   async getVideos(): Promise<CatalogEntry[]> {
     const entries = new Map<string, Unit>();
     for (const unit of this.units) {
@@ -133,7 +129,6 @@ export class App {
     return [...entries.values()].map((unit) => ({ ...this.describeUnit(unit), imageUrl: this.getImageUrl(unit, items, THUMBNAIL_HEIGHT) }));
   }
 
-  /** Returns the catalogue fields of a video. */
   async getDetails(key: string): Promise<VideoDetails> {
     const unit = this.getUnit(key);
     const items = await listItems(this.getSession());
@@ -146,7 +141,6 @@ export class App {
     };
   }
 
-  /** Searches the film database by a title typed by the user, then by its shorter forms. */
   async search(key: string, title: string): Promise<Candidate[]> {
     const { kind } = this.getUnit(key);
     for (const variant of getShorterTitles(title)) {
@@ -162,7 +156,6 @@ export class App {
     return [];
   }
 
-  /** Saves the fields that the user changed and the film chosen in the database, if any. */
   async save(key: string, chosen: Candidate | null, details: Details): Promise<void> {
     await this.enqueue(async () => {
       const { state } = this;
@@ -195,7 +188,6 @@ export class App {
     });
   }
 
-  /** Connects an OpenSubtitles account and tells whether its login and password are right. */
   async connectSubtitles(account: { username: string; password: string }): Promise<{ isConnected: boolean }> {
     return this.enqueue(async () => {
       if (!this.session) {
@@ -224,7 +216,6 @@ export class App {
     }
   }
 
-  /** Stops Jellyfin after the current work is done. */
   async stop(): Promise<void> {
     await this.enqueue(async () => {
       this.phase = 'stopping';
@@ -275,7 +266,7 @@ export class App {
     return decision?.status === 'matched' ? decision.match : null;
   }
 
-  /** Gives another film to a unit and to the other versions of the film it had before. */
+  /** Other versions of the same film change with it. */
   private async changeMatch(unit: Unit, chosen: Candidate, details: Details): Promise<void> {
     const { state } = this;
     const oldId = this.getMatch(unit)?.tmdbId;
@@ -341,7 +332,7 @@ export class App {
       : null;
   }
 
-  /** Sets the chosen film on the items themselves: without links the file name cannot carry its id. */
+  /** Without links the file name cannot carry the TMDb id, so it is set on the item itself. */
   private async applyMatch(units: Unit[], { tmdbId, name, year }: TitleMatch): Promise<void> {
     const session = this.getSession();
     const items = await listItems(session);

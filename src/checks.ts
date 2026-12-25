@@ -16,7 +16,6 @@ const PRIVATE_NETWORKS = [/^192\.168\./, /^10\./, /^172\.(?:1[6-9]|2\d|3[01])\./
 export type FolderError = 'empty' | 'relative' | 'file' | 'unavailable';
 export type SetupWarning = { kind: 'space'; freeGb: number; neededGb: number } | { kind: 'single-list' };
 
-/** Tells why a folder cannot be used, or returns null when it can. */
 export async function getFolderError(folder: string): Promise<FolderError | null> {
   if (!folder) {
     return 'empty';
@@ -37,7 +36,6 @@ export async function getFolderError(folder: string): Promise<FolderError | null
   }
 }
 
-/** Checks that hard links work in a folder; without them the library has no sections. */
 export async function canLinkFiles(folder: string): Promise<boolean> {
   const library = join(folder, LIBRARY_DIR_NAME);
   const source = join(library, `check-${process.pid}`);
@@ -57,7 +55,6 @@ export async function canLinkFiles(folder: string): Promise<boolean> {
   }
 }
 
-/** Returns a warning when the disk with the app's data has little free space. */
 export async function getSpaceWarning(): Promise<SetupWarning | null> {
   await mkdir(PATHS.data, { recursive: true });
   const { bavail, bsize } = await statfs(PATHS.data);
@@ -66,7 +63,7 @@ export async function getSpaceWarning(): Promise<SetupWarning | null> {
   return freeGb < MIN_FREE_GB ? { kind: 'space', freeGb, neededGb: MIN_FREE_GB } : null;
 }
 
-/** Checks that the film database answers; Jellyfin itself returns no results when it does not. */
+/** Jellyfin returns no results instead of an error when TMDb does not answer. */
 export async function isFilmDatabaseAvailable(): Promise<boolean> {
   return fetch(TMDB_URL, { signal: AbortSignal.timeout(TMDB_TIMEOUT_MS) }).then(
     (response) => response.ok || response.status === UNAUTHORIZED,
@@ -74,7 +71,6 @@ export async function isFilmDatabaseAvailable(): Promise<boolean> {
   );
 }
 
-/** Lists the computer's addresses in the home network, the most likely one first. */
 export function getLocalAddresses(): string[] {
   const getRank = (address: string) => PRIVATE_NETWORKS.findIndex((network) => network.test(address));
 

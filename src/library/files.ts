@@ -18,7 +18,6 @@ export type VideoFile = {
   modifiedAt: number;
 };
 
-/** Lists the video files under a folder, skipping the library, hidden folders and samples. */
 export async function listVideoFiles(root: string): Promise<VideoFile[]> {
   const files: VideoFile[] = [];
   await walk(root, root, files);

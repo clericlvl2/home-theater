@@ -361,7 +361,7 @@ function renderPage(): string {
   }
 }
 
-/** Redraws the page when its content changed, so that polling does not reset the fields. */
+/** Skips equal content, so that polling does not reset the fields. */
 function render(focus?: string): void {
   const html = renderPage();
   if (html !== shown) {
@@ -382,7 +382,6 @@ function renderLanguages(): void {
   ).join('');
 }
 
-/** Changes the language of the page and keeps what is typed in the fields. */
 function setLanguage(next: InterfaceLanguage): void {
   language = next;
   t = TEXTS[next];
@@ -439,7 +438,7 @@ async function openVideo(key: string): Promise<void> {
   }
 }
 
-/** Redraws only the poster and search column, so that the typed fields stay as they are. */
+/** Leaves the form alone, so that typed text stays. */
 function updateSide(focus?: string): void {
   if (page.video) {
     document.getElementById('side')!.innerHTML = renderSide(page.video);
@@ -465,7 +464,7 @@ async function searchFilm(): Promise<void> {
   }
 }
 
-/** Fills the fields with the chosen film; the film the video already has brings its saved fields back. */
+/** Choosing the current film again brings its saved fields back. */
 function chooseFilm(film: Candidate): void {
   const { video } = page;
   if (!video) {
@@ -636,7 +635,7 @@ main.addEventListener('submit', (event) => {
   void FORMS[(event.target as HTMLFormElement).dataset.form!]?.();
 });
 
-/** Typed text is already on the page; remembering it here keeps polling from redrawing the field. */
+/** Keeps polling from redrawing a field while the user types. */
 main.addEventListener('input', (event) => {
   const { id, value } = event.target as HTMLInputElement;
   if (id === 'query') {
@@ -655,7 +654,7 @@ main.addEventListener('input', (event) => {
   }
 });
 
-/** A picture that did not load gives way to the placeholder; image errors do not bubble, hence the capture. */
+/** Image errors do not bubble, hence the capture. */
 main.addEventListener(
   'error',
   (event) => {

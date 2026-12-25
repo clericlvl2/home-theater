@@ -35,7 +35,6 @@ export type Unit = {
   videos: ParsedVideo[];
 };
 
-/** Groups parsed videos into units with one title each: a movie file or a whole series. */
 export function groupUnits(videos: ParsedVideo[]): Unit[] {
   const units = new Map<string, Unit>();
 
@@ -63,10 +62,7 @@ export function groupUnits(videos: ParsedVideo[]): Unit[] {
   return [...units.values()];
 }
 
-/**
- * Searches TMDb for a unit and decides whether the best result can be accepted without the user.
- * A folder name without a year only suggests candidates: folders are often called "Clips" or "New".
- */
+/** A folder name without a year only suggests candidates: folders are often called "Clips" or "New". */
 export async function matchUnit(session: Session, unit: Unit, language: string): Promise<Decision> {
   const seen = new Map<string, ScoredCandidate>();
   const quoted = QUOTED_TITLE.exec(unit.title)?.[1]?.trim() ?? null;
@@ -98,7 +94,6 @@ export async function matchUnit(session: Session, unit: Unit, language: string):
   return { status: 'unmatched', candidates, isManual: false };
 }
 
-/** Finds TMDb titles by name in the user's language and in English. */
 export async function searchCandidates(
   session: Session,
   kind: Unit['kind'],
@@ -148,7 +143,6 @@ export async function searchCandidates(
   return [...candidates.values()].sort((a, b) => b.similarity - a.similarity);
 }
 
-/** Lists a title and its shorter forms: the quoted part, then the title without its last words. */
 export function getShorterTitles(title: string): string[] {
   const quoted = QUOTED_TITLE.exec(title)?.[1]?.trim();
   const words = title.split(/\s+/).filter(Boolean);
@@ -162,10 +156,7 @@ export function getShorterTitles(title: string): string[] {
   return [...new Set([title.trim(), ...(quoted ? [quoted] : []), ...shorter])];
 }
 
-/**
- * Returns the candidate that is safe to accept without the user.
- * Series names rarely carry a year, so among equal names the first one in TMDb's order wins.
- */
+/** Series names rarely carry a year, so among equal names the first one in TMDb's order wins. */
 function pickMatch(candidates: ScoredCandidate[], title: string, { kind, year }: Unit): ScoredCandidate | null {
   if (year === null) {
     const exact = candidates.filter(
@@ -192,7 +183,6 @@ function pickMatch(candidates: ScoredCandidate[], title: string, { kind, year }:
   return candidates.length === 1 && sameYear.length === 1 ? sameYear[0]! : null;
 }
 
-/** Drops the search data that the state does not need. */
 export function toTitleMatch({ tmdbId, name, year, imageUrl }: Candidate): TitleMatch {
   return { tmdbId, name, year, imageUrl };
 }
@@ -246,7 +236,6 @@ const CYRILLIC_BY_LATIN: [string, string][] = [
   ['c', 'ц'], ['y', 'ы'], ["'", 'ь'],
 ];
 
-/** Converts a transliterated title to Cyrillic, or returns null when it has other letters. */
 function toCyrillic(title: string): string | null {
   if (!/^[a-z\d\s'.,!?-]+$/i.test(title) || !/[a-z]/i.test(title)) {
     return null;

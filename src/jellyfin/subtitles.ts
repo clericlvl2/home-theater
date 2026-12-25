@@ -11,7 +11,7 @@ type Plugin = { Id: string };
 type Library = { ItemId: string; LibraryOptions: Record<string, unknown> };
 type Culture = { TwoLetterISOLanguageName: string; ThreeLetterISOLanguageName: string };
 
-/** Installs the OpenSubtitles plugin; Jellyfin loads it after a restart. */
+/** Jellyfin loads the plugin after a restart. */
 export async function installSubtitlePlugin(session: Session): Promise<boolean> {
   if (await hasPlugin(session)) {
     return false;
@@ -31,7 +31,6 @@ export async function installSubtitlePlugin(session: Session): Promise<boolean> 
   throw new Error('OpenSubtitles plugin was not installed in time');
 }
 
-/** Checks an account through the plugin, which signs in to OpenSubtitles.com. */
 export async function checkSubtitleAccount(
   session: Session,
   account: { username: string; password: string },
@@ -51,7 +50,6 @@ export async function checkSubtitleAccount(
   }
 }
 
-/** Saves the OpenSubtitles account and turns on subtitle downloads. */
 export async function enableSubtitles(
   session: Session,
   state: State,
@@ -67,7 +65,6 @@ export async function enableSubtitles(
   await enableSubtitleDownloads(session, state.language);
 }
 
-/** Turns on subtitle downloads in the given language in every library. */
 export async function enableSubtitleDownloads(session: Session, languageCode: string): Promise<void> {
   const cultures = await callJellyfin<Culture[]>(session, 'GET', '/Localization/Cultures');
   const language = cultures.find((culture) => culture.TwoLetterISOLanguageName === languageCode);
