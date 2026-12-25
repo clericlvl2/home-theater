@@ -15,6 +15,8 @@ library from one folder.
 4. Open the library address on the other devices. The library uses HTTP: a phone browser may warn that the
    connection is not secure; choose the option to continue to the site.
 
+To update, run the new file: it stops the installed version and replaces it. The data is kept.
+
 Requirements: 5 GB of disk space; internet access for the first run and for metadata.
 
 ## Operation

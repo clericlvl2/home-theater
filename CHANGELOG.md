@@ -2,20 +2,20 @@
 
 ## 0.1.1
 
-- New control page layout; icon and program name on Windows.
-- Setup shows the download of the Jellyfin server and its installation as separate steps.
-- One library address instead of two.
-- The sign-in page no longer appears during the automatic sign-in.
-- Matches, edits and watch history are kept after a file is moved or renamed, or the media folder is changed.
-- The control page lists files that were not added, with the reason.
-- Damaged settings are restored from a backup copy.
-
-Upgrade: run the new file. It stops the installed version and replaces it.
+- Changed: control page layout.
+- Changed: setup shows the server download and installation as separate steps.
+- Changed: only one library address is shown.
+- Added: application icon and program name on Windows.
+- Added: list of files that were not added, with reasons.
+- Fixed: sign-in page no longer appears during automatic sign-in.
+- Fixed: matches, edits and watch history are kept after a file is moved.
+- Fixed: matches, edits and watch history are kept after a folder change.
+- Fixed: damaged settings are restored from a backup copy.
 
 ## 0.1.0
 
-- First version for Windows and Linux: one executable that downloads and starts a Jellyfin server.
-- Library of hard links in the `_HomeTheater` subfolder. Source files are not changed.
-- Titles, descriptions and posters from TMDB. Matches and descriptions can be edited on the control page.
-- Library address and QR code for other devices in the home network.
-- Subtitles from opensubtitles.com.
+- Added: Jellyfin server download and start from one executable.
+- Added: library of hard links in `_HomeTheater`; source files stay unchanged.
+- Added: titles, descriptions and posters from TMDB, with manual editing.
+- Added: library address and QR code for devices in the home network.
+- Added: subtitles from opensubtitles.com.

@@ -22,7 +22,14 @@ bun run smoke
 the version in `package.json`; without this section `check.yml` and `release.yml` fail.
 
 - Each change that a user can notice adds one line, in the same pull request.
-- A line names the change for the user, not the code.
+- A line has 80 characters at most, including `- `.
+- A line starts with `Added:`, `Changed:`, `Fixed:` or `Removed:` and ends with a period.
+- The style is formal and impersonal: no "you", "we" or "I".
+- A line states a fact about the app, not about the code: no judgements ("better", "improved"), exclamation
+  marks, emoji, names or mentions.
+- A section contains only such lines, without an introduction or explanations.
+
+`release-notes.ts` checks the length, the start, the period, the pronouns, `!` and `@`.
 
 ## Tests
 
