@@ -1,30 +1,38 @@
 # Home Theater
 
-Turns a folder of movies and series into a streaming library for your home network. Runs on Windows
-and Linux, plays in any browser. Powered by [Jellyfin](https://jellyfin.org), which it downloads and
-sets up itself.
+A launcher and control page for a local [Jellyfin](https://jellyfin.org) 12.4 media server on Windows and
+Linux (x64). A single executable that downloads Jellyfin and ffmpeg, configures the server and builds the
+library from one folder.
 
-## Install
+## Installation
 
-1. Download the file for your system from [Releases](../../releases) and run it.
-   - Windows: the file is unsigned, so choose "More info" → "Run anyway". Allow private networks if the
-     firewall asks.
-   - Linux: run `chmod +x home-theater-linux-x64` first.
-2. Pick a folder and press Start.
-3. Open the link or scan the QR code on another device. In the Jellyfin TV app, sign in as `home` with no
-   password.
+1. Download the executable from [Releases](../../releases).
+2. Run it. The control page opens at `http://127.0.0.1:8097`.
+   - Windows: the executable is unsigned, SmartScreen requires "More info" → "Run anyway". The firewall
+     must allow `jellyfin` on private networks.
+   - Linux: `chmod +x home-theater-linux-x64`.
+3. Set the media folder. The control page then shows the library address for other devices.
 
-Requires an x64 processor, 5 GB of free space and internet access for setup, descriptions and posters.
+Requirements: 5 GB of disk space; internet access for the first run and for metadata.
 
-## Good to know
+## Operation
 
-- Your files are never changed. The library is a `_HomeTheater` subfolder of hard links that takes no extra
-  space. Drives without hard links, such as exFAT, get a single list.
-- New files appear within a few minutes; deleted ones disappear.
-- Fix a wrong or missing match in the Catalog tab.
-- Do not forward port 8096 to the internet: `home` has no password.
-- To change Jellyfin settings, sign out and sign in as `admin`. The password is `adminPassword` in
-  `state.json`, stored in `%LOCALAPPDATA%\home-theater` or `~/.local/share/home-theater`.
+| | |
+|---|---|
+| Library | `http://<LAN address>:8096`, or the next free port |
+| Control page | `http://127.0.0.1:8097`, local access only |
+| Data, Windows | `%LOCALAPPDATA%\home-theater` |
+| Data, Linux | `~/.local/share/home-theater` |
+| Viewer account | `home`, no password |
+| Admin account | `admin`, password in `state.json`, key `adminPassword`; sign out of `home` first |
+
+- The folder is scanned every 60 seconds. A new file is added once it has been unmodified for 2 minutes.
+- Source files are not modified. The library consists of hard links in the `_HomeTheater` subfolder. On file
+  systems without hard links (exFAT) the folder is connected directly, as one mixed library.
+- Titles are parsed from file names and matched against TMDB. Matches and metadata are edited in the Catalog
+  tab.
+- Transcoding uses NVENC, QSV, VAAPI or AMF if available, otherwise the CPU.
+- Port 8096 must not be exposed to the internet: the viewer account has no password.
 
 ## Build
 
@@ -35,7 +43,7 @@ bun install
 bun run build
 ```
 
-A `v*` tag publishes a release.
+Output: `dist/`. Pushing a `v*` tag creates a GitHub release.
 
 ## License
 
