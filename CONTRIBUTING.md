@@ -7,7 +7,7 @@ bun run type-check
 bun run check-comments
 ```
 
-The release workflow runs both.
+The release workflow runs only the type check.
 
 ## Comments
 
