@@ -34,7 +34,7 @@ import { getShorterTitles, MAX_CANDIDATES, searchCandidates, toTitleMatch, type 
 import { syncLibrary, type SyncOptions } from './library/sync.ts';
 import { logError } from './log.ts';
 import { INSTALLED_ICON, installExecutable, platform } from './platform/index.ts';
-import { DownloadError, installRuntime, removeOldRuntime } from './runtime/install.ts';
+import { DownloadError, installRuntime, isRuntimeInstalled, removeOldRuntime } from './runtime/install.ts';
 import { type Server, startServer, stopServer } from './runtime/process.ts';
 import { enableAutoSignIn } from './runtime/signIn.ts';
 import { type Candidate, DATA_ID, type Details, getNumberSetting, IS_ISOLATED, PATHS, type State } from './state.ts';
@@ -387,7 +387,7 @@ export class App {
 
   private launchInBackground(prepare?: () => Promise<void>): void {
     this.failure = null;
-    this.setPhase(this.server ? 'updating' : 'starting');
+    this.setPhase(this.server ? 'updating' : isRuntimeInstalled() ? 'starting' : 'installing');
 
     this.enqueue(async () => {
       await prepare?.();

@@ -1,4 +1,4 @@
-import { createReadStream } from 'node:fs';
+import { createReadStream, existsSync } from 'node:fs';
 import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
@@ -18,6 +18,10 @@ type Download = { archive: Archive; file: string };
 
 /** Marks the errors that an internet connection may fix. */
 export class DownloadError extends Error {}
+
+export function isRuntimeInstalled(): boolean {
+  return RUNTIME.archives.every(({ directory }) => existsSync(directory));
+}
 
 export async function installRuntime(signal: AbortSignal, report: ReportProgress): Promise<void> {
   const missing: Download[] = [];
