@@ -12,6 +12,8 @@ library from one folder.
      must allow `jellyfin` on private networks.
    - Linux: `chmod +x home-theater-linux-x64`.
 3. Set the media folder. The control page then shows the library address for other devices.
+4. Open the library address on the other devices. The library uses HTTP: a phone browser may warn that the
+   connection is not secure; choose the option to continue to the site.
 
 Requirements: 5 GB of disk space; internet access for the first run and for metadata.
 
@@ -20,19 +22,37 @@ Requirements: 5 GB of disk space; internet access for the first run and for meta
 | | |
 |---|---|
 | Library | `http://<LAN address>:8096`, or the next free port |
-| Control page | `http://127.0.0.1:8097`, local access only |
+| Control page | `http://127.0.0.1:8097`, this computer only |
 | Data, Windows | `%LOCALAPPDATA%\home-theater` |
 | Data, Linux | `~/.local/share/home-theater` |
 | Viewer account | `home`, no password |
 | Admin account | `admin`, password in `state.json`, key `adminPassword`; sign out of `home` first |
 
-- The folder is scanned every 60 seconds. A new file is added once it has been unmodified for 2 minutes.
+- The folder is scanned every 60 seconds, a large folder less often, at least every 10 minutes. A new file is
+  added once it has been unmodified for 2 minutes.
 - Source files are not modified. The library consists of hard links in the `_HomeTheater` subfolder. On file
   systems without hard links (exFAT) the folder is connected directly, as one mixed library.
 - Titles are parsed from file names and matched against TMDB. Matches and metadata are edited in the Catalog
   tab.
 - Transcoding uses NVENC, QSV, VAAPI or AMF if available, otherwise the CPU.
 - Port 8096 must not be exposed to the internet: the viewer account has no password.
+- The control page has no password. Other users of the same computer can open it and change the settings.
+
+## Removal
+
+1. On the control page, open Settings, turn off "Start with the computer" and select "Turn off the server".
+2. Delete the `_HomeTheater` subfolder of the media folder. It is hidden on Windows. It contains only links;
+   the source files stay.
+3. Delete the data folder and the shortcuts:
+
+| | Windows | Linux |
+|---|---|---|
+| Data | `%LOCALAPPDATA%\home-theater` | `~/.local/share/home-theater` |
+| Menu shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Home Theater.lnk` | `~/.local/share/applications/home-theater.desktop` |
+
+4. Delete the downloaded executable.
+
+The data folder contains the server, the accounts, the matches and the watch history.
 
 ## Build
 
@@ -43,7 +63,9 @@ bun install
 bun run build
 ```
 
-Output: `dist/`. Pushing a `v*` tag creates a GitHub release.
+Output: an executable for the current system in `dist/`. The Windows executable can only be built on Windows.
+Pushing a `v*` tag creates a GitHub pre-release with both executables. The tag must be `v` and the version from
+`package.json`.
 
 ## License
 
