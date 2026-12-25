@@ -1,5 +1,7 @@
+import { version } from '../../package.json';
 import type { AppStatus, CatalogEntry, ConfigureResult, VideoDetails, VideoEntry } from '../app.ts';
 import type { FolderError, SetupWarning } from '../checks.ts';
+import type { Skipped } from '../library/files.ts';
 import type { Candidate, Details, TitleMatch } from '../state.ts';
 import { type InterfaceLanguage, TEXTS, type Texts } from './texts.ts';
 
@@ -8,7 +10,9 @@ const LANGUAGE_KEY = 'interface-language';
 const LANGUAGES: InterfaceLanguage[] = ['ru', 'en'];
 const TABS = ['watch', 'settings', 'catalog'] as const;
 
-type View = 'watch' | 'settings' | 'subtitles' | 'catalog' | 'video';
+type View = 'watch' | 'skipped' | 'settings' | 'subtitles' | 'catalog' | 'video';
+
+type Loaded<Item> = Item[] | 'loading' | 'failed';
 
 type PageState = {
   view: View;
@@ -20,13 +24,14 @@ type PageState = {
   warnings: SetupWarning[];
   login: string;
   formError: keyof Texts['formErrors'] | null;
-  videos: CatalogEntry[] | null;
+  skipped: Loaded<Skipped>;
+  videos: Loaded<CatalogEntry>;
   query: string;
   isUnmatchedOnly: boolean;
   video: VideoDetails | null;
   isSearchOpen: boolean;
   filmQuery: string;
-  results: Candidate[] | 'loading' | 'failed';
+  results: Loaded<Candidate>;
   chosen: Candidate | null;
   catalogScroll: number;
 };
@@ -41,7 +46,8 @@ const page: PageState = {
   warnings: [],
   login: '',
   formError: null,
-  videos: null,
+  skipped: 'loading',
+  videos: 'loading',
   query: '',
   isUnmatchedOnly: false,
   video: null,
@@ -53,20 +59,23 @@ const page: PageState = {
 };
 
 let shown = '';
+let shownTabs = '';
 let language: InterfaceLanguage = localStorage.getItem(LANGUAGE_KEY) === 'en' ? 'en' : 'ru';
 let t = TEXTS[language];
 let isStopRequested = false;
 let searchNumber = 0;
 
 const main = document.getElementById('main') as HTMLElement;
+const tabs = document.getElementById('tabs') as HTMLElement;
 const getInput = (id: string) => document.getElementById(id) as HTMLInputElement;
 const escape = (text: string) =>
   text.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[char] ?? char);
 const formatTitle = ({ name, year }: TitleMatch) => (year ? `${name}, ${year}` : name);
 const splitList = (text: string) => text.split(',').map((item) => item.trim()).filter(Boolean);
-const getActiveTab = () => (page.view === 'subtitles' ? 'settings' : page.view === 'video' ? 'catalog' : page.view);
 const button = (action: string, text: string, kind = '') =>
   `<button type="button" data-action="${action}"${kind ? ` class="${kind}"` : ''}>${text}</button>`;
+const formMessage = (id: string, content: string, kind = '') =>
+  `<div class="message${kind && ` ${kind}`}" id="${id}" role="alert">${content}</div>`;
 const NO_POSTER =
   '<span class="poster"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16M16 4v16M3 8h5M3 12h18M3 16h5M16 8h5M16 16h5"/></svg></span>';
 const poster = (imageUrl: string | null | undefined) =>
@@ -86,30 +95,65 @@ async function send<Result>(path: string, body: unknown = {}): Promise<Result> {
   return result as Result;
 }
 
-function renderPanel(content: string): string {
+async function load<Item>(path: string): Promise<Loaded<Item>> {
+  try {
+    const response = await fetch(`/api/${path}`);
+
+    return response.ok ? ((await response.json()) as Item[]) : 'failed';
+  } catch {
+    return 'failed';
+  }
+}
+
+function getActiveTab(): (typeof TABS)[number] {
+  switch (page.view) {
+    case 'skipped':
+      return 'watch';
+    case 'subtitles':
+      return 'settings';
+    case 'video':
+      return 'catalog';
+    default:
+      return page.view;
+  }
+}
+
+function renderTabs(): string {
+  const { status, link, busy } = page;
+  if (link !== 'ok' || busy || status?.phase !== 'ready') {
+    return '';
+  }
+
   const active = getActiveTab();
-  const tabs = TABS.map(
+  const items = TABS.map(
     (id) =>
-      `<button type="button" role="tab" class="tab" id="tab-${id}" data-action="tab" data-id="${id}" aria-selected="${id === active}" aria-controls="panel" tabindex="${id === active ? 0 : -1}">${t[id]}</button>`,
+      `<button type="button" role="tab" id="tab-${id}" data-action="tab" data-id="${id}" aria-selected="${id === active}" aria-controls="panel" tabindex="${id === active ? 0 : -1}">${t[id]}</button>`,
   ).join('');
 
-  return `<div class="tabs" role="tablist" aria-label="${t.sections}">${tabs}</div>
-    <section id="panel" role="tabpanel" aria-labelledby="tab-${active}">${content}</section>`;
+  return `<div class="tabs" role="tablist" aria-label="${t.sections}">${items}</div>`;
+}
+
+function renderPanel(content: string): string {
+  return `<section id="panel" role="tabpanel" aria-labelledby="tab-${getActiveTab()}">${content}</section>`;
 }
 
 function renderFolderForm(status: AppStatus, action: string): string {
+  const { folderError, formError, warnings } = page;
   const folder = page.folder ?? status.folder ?? '';
-  const warnings = page.warnings.map((warning) => `<li><p>${describeWarning(warning)}</p></li>`).join('');
+  const error = folderError ? t.folderErrors[folderError] : formError ? t.formErrors[formError] : null;
+  const message = error
+    ? formMessage('folder-message', error, 'error')
+    : warnings.length > 0
+      ? formMessage('folder-message', warnings.map((warning) => `<p>${describeWarning(warning)}</p>`).join(''))
+      : '';
 
   return `<form data-form="folder">
     <label for="folder" class="first">${t.folder}</label>
     <div class="row folder-row">
-      <input id="folder" value="${escape(folder)}" autocomplete="off" spellcheck="false"${page.folderError ? ' aria-invalid="true" aria-describedby="folder-error"' : ''}>
-      ${button('pick-folder', t.pick)}
+      <input id="folder" value="${escape(folder)}" autocomplete="off" spellcheck="false"${folderError ? ' aria-invalid="true"' : ''}${message ? ' aria-describedby="folder-message"' : ''}>
+      ${status.canPickFolder ? button('pick-folder', t.pick) : ''}
     </div>
-    ${page.folderError ? `<p id="folder-error" class="error under" role="alert">${t.folderErrors[page.folderError]}</p>` : ''}
-    ${warnings ? `<ul class="warnings" role="alert">${warnings}</ul>` : ''}
-    <div class="actions"><button class="primary" id="save"${canSave(status) ? '' : ' disabled'}>${warnings ? t.continue : action}</button></div>
+    <div class="actions"><button class="primary" id="save"${canSave(status) ? '' : ' disabled'}>${warnings.length > 0 ? t.continue : action}</button>${message}</div>
   </form>`;
 }
 
@@ -130,16 +174,16 @@ function renderBusy(text: string, progress: number | null = null): string {
 
 function renderFailure({ failure, folder }: AppStatus): string {
   const retry = button('retry', t.retry, 'primary');
+  const details = failure?.details ? `<p class="muted">${escape(failure.details)}</p>` : '';
 
   switch (failure?.reason) {
     case 'download':
-      return `<h2 tabindex="-1">${t.downloadFailed}</h2><p>${t.needsInternet}</p><div class="actions">${retry}</div>`;
+      return `<h2 tabindex="-1">${t.downloadFailed}</h2><p>${t.needsInternet}</p>${details}<div class="actions">${retry}</div>`;
     case 'folder':
-      return `<h2 tabindex="-1">${t.folderUnavailable}</h2><p>${escape(folder ?? '')}</p>
+      return `<h2 tabindex="-1">${t.folderUnavailable}</h2><p>${escape(folder ?? '')}</p>${details}
         <div class="actions">${retry}${button('change-folder', t.changeFolder)}</div>`;
     default:
-      return `<h2 tabindex="-1">${t.startFailed}</h2><p class="muted">${escape(failure?.details ?? '')}</p>
-        <div class="actions">${retry}</div>`;
+      return `<h2 tabindex="-1">${t.startFailed}</h2>${details}<div class="actions">${retry}</div>`;
   }
 }
 
@@ -154,27 +198,49 @@ function renderNotice({ notice, folder }: AppStatus): string {
       return `<div class="notice" role="status"><p>${t.noVideos}: ${path}</p>${change}</div>`;
     case 'database':
       return `<div class="notice" role="status"><p>${t.newWithoutDescriptions}</p></div>`;
+    case 'sync':
+      return `<div class="notice" role="status"><p class="error">${t.syncFailed}</p></div>`;
     default:
       return '';
   }
 }
 
+/** Puts the notice last: when it appears, nothing else moves. */
 function renderWatch(status: AppStatus): string {
-  const { urls, isLocalOnly } = status;
-  const links = urls.map((url) => `<a class="address" href="${url}" target="_blank">${url}</a>`).join('');
+  const { isLocalOnly, skipped } = status;
+  const url = status.urls[0] ?? '';
 
   return renderPanel(`
-    ${renderNotice(status)}
     <div class="connect">
-      ${isLocalOnly ? '' : `<img src="/api/qr?${encodeURIComponent(urls[0] ?? '')}" alt="${t.qrCode}" width="148" height="148">`}
+      ${isLocalOnly ? `<div class="qr no-network">${t.localOnly}</div>` : `<img class="qr" src="/api/qr?${encodeURIComponent(url)}" alt="${t.qrCode}" width="176" height="176">`}
       <div>
-        ${links}
-        ${isLocalOnly ? `<p>${t.localOnly}</p>` : ''}
-        <h3>${t.signInData}</h3>
-        <dl class="pairs"><dt>${t.login}</dt><dd>home</dd><dt>${t.password}</dt><dd>${t.notNeeded}</dd></dl>
+        <a class="address" href="${url}" target="_blank">${url}</a>
+        <div>
+          <h3>${t.signInData}</h3>
+          <dl class="pairs"><dt>${t.login}</dt><dd>home</dd><dt>${t.password}</dt><dd>${t.notNeeded}</dd></dl>
+        </div>
       </div>
     </div>
-    <div class="footer">${button('stop', t.stopServer, 'danger')}</div>`);
+    <div class="footer">${button('stop', t.stopServer, 'danger')}${skipped > 0 ? button('skipped', t.skipped(skipped), 'quiet') : ''}</div>
+    ${renderNotice(status)}`);
+}
+
+function renderSkipped(): string {
+  const { skipped } = page;
+  let list = '';
+  if (skipped === 'failed') {
+    list = `<p class="error" role="alert">${t.formErrors.request}</p>`;
+  } else if (skipped !== 'loading') {
+    const items = skipped.map(
+      ({ path, reason }) => `<li><p>${escape(path)}</p><p class="muted">${t.skipReasons[reason]}</p></li>`,
+    );
+    list = `<ul class="skipped">${items.join('')}</ul>`;
+  }
+
+  return renderPanel(`
+    <div class="back">${button('to-watch', t.back)}</div>
+    <h2 tabindex="-1">${t.skippedTitle}</h2>
+    ${list}`);
 }
 
 function renderSettings(status: AppStatus): string {
@@ -188,15 +254,18 @@ function renderSettings(status: AppStatus): string {
     </ul>`);
 }
 
+function renderFormError(): string {
+  return page.formError ? formMessage('form-message', t.formErrors[page.formError], 'error') : '';
+}
+
 function renderSubtitles(): string {
   return renderPanel(`
     <div class="back">${button('to-settings', t.back)}</div>
     <h2 tabindex="-1">${t.account} <a href="https://www.opensubtitles.com" target="_blank" rel="noreferrer">opensubtitles.com</a></h2>
     <form data-form="subtitles">
-      <label for="login">${t.login}</label><input id="login" required autocomplete="off" value="${escape(page.login)}">
+      <label for="login" class="first">${t.login}</label><input id="login" required autocomplete="off" value="${escape(page.login)}">
       <label for="password">${t.password}</label><input id="password" type="password" required autocomplete="off">
-      ${page.formError ? `<p class="error under" role="alert">${t.formErrors[page.formError]}</p>` : ''}
-      <div class="actions"><button class="primary">${t.connect}</button></div>
+      <div class="actions"><button class="primary">${t.connect}</button>${renderFormError()}</div>
     </form>`);
 }
 
@@ -227,8 +296,16 @@ function renderCatalog(): string {
 }
 
 function renderCatalogList(): string {
+  const { videos } = page;
+  if (videos === 'loading') {
+    return '';
+  }
+  if (videos === 'failed') {
+    return `<p class="error" role="alert">${t.formErrors.request}</p>`;
+  }
+
   const query = page.query.trim().toLowerCase();
-  const items = (page.videos ?? [])
+  const items = videos
     .filter((video) => !(page.isUnmatchedOnly && video.isMatched) && video.title.toLowerCase().includes(query))
     .sort((a, b) => Number(b.isMatched) - Number(a.isMatched) || a.title.localeCompare(b.title, language, { numeric: true }))
     .map(
@@ -238,7 +315,7 @@ function renderCatalogList(): string {
       </button></li>`,
     );
   if (items.length === 0) {
-    return page.videos ? `<p class="muted">${t.nothingFound}</p>` : '';
+    return `<p class="muted">${t.nothingFound}</p>`;
   }
 
   return `<ul class="catalog">${items.join('')}</ul>`;
@@ -263,8 +340,7 @@ function renderVideo(video: VideoDetails): string {
         <input id="tags" autocomplete="off" value="${escape(details.tags.join(', '))}">
         <label for="overview">${t.overview}</label>
         <textarea id="overview" rows="6">${escape(details.overview)}</textarea>
-        ${page.formError ? `<p class="error under" role="alert">${t.formErrors[page.formError]}</p>` : ''}
-        <div class="actions"><button class="primary" id="save-video">${t.save}</button></div>
+        <div class="actions"><button class="primary" id="save-video">${t.save}</button>${renderFormError()}</div>
       </form>
       <div id="side">${renderSide(video)}</div>
     </div>`);
@@ -284,7 +360,7 @@ function renderSide({ kind, imageUrl, tmdbId }: VideoDetails): string {
       <div class="row"><input id="film-query" type="search" required autocomplete="off" value="${escape(filmQuery)}"><button class="primary">${t.find}</button></div>
     </form>
     <div id="results" role="status">${renderResults()}</div>
-    ${button('close-search', t.cancel, 'quiet')}`;
+    <div class="links">${button('close-search', t.cancel, 'quiet')}${tmdbId ? button('remove-match', t.removeMatch, 'quiet') : ''}</div>`;
 }
 
 function renderResults(): string {
@@ -301,7 +377,7 @@ function renderResults(): string {
 
   const items = results.map(
     (item, index) =>
-      `<li><button type="button" class="result" data-action="choose" data-id="${index}">${poster(item.imageUrl)}<span>${escape(formatTitle(item))}</span><span>${t.pick}</span></button></li>`,
+      `<li><button type="button" class="result" data-action="choose" data-id="${index}">${poster(item.imageUrl)}<span class="title">${escape(formatTitle(item))}</span><span class="pick">${t.pick}</span></button></li>`,
   );
 
   return `<ul>${items.join('')}</ul>`;
@@ -336,6 +412,8 @@ function renderPage(): string {
   switch (view) {
     case 'watch':
       return renderWatch(status);
+    case 'skipped':
+      return renderSkipped();
     case 'settings':
       return renderSettings(status);
     case 'subtitles':
@@ -349,6 +427,12 @@ function renderPage(): string {
 
 /** Updates the page only if it changed, to keep the typed text. */
 function render(focus?: string): void {
+  const tabsHtml = renderTabs();
+  if (tabsHtml !== shownTabs) {
+    shownTabs = tabsHtml;
+    tabs.innerHTML = tabsHtml;
+  }
+
   const html = renderPage();
   if (html !== shown) {
     shown = html;
@@ -361,6 +445,7 @@ function render(focus?: string): void {
 
 function renderLanguages(): void {
   document.documentElement.lang = language;
+  document.title = t.pageTitle;
   const group = document.getElementById('languages')!;
   group.setAttribute('aria-label', t.language);
   group.innerHTML = LANGUAGES.map(
@@ -384,7 +469,7 @@ function setLanguage(next: InterfaceLanguage): void {
 
 function open(view: View, changes: Partial<PageState> = {}): void {
   Object.assign(page, { folder: null, folderError: null, warnings: [], formError: null }, changes, { view });
-  render(view === 'subtitles' || view === 'video' ? 'h2' : undefined);
+  render(view === 'subtitles' || view === 'video' || view === 'skipped' ? 'h2' : undefined);
   scrollTo(0, 0);
 }
 
@@ -404,13 +489,19 @@ async function openCatalog(): Promise<void> {
   if (!isReturn) {
     open('catalog');
   }
-  page.videos = (await (await fetch('/api/videos')).json()) as CatalogEntry[];
+  page.videos = await load<CatalogEntry>('videos');
   if (isReturn) {
     open('catalog');
     scrollTo(0, page.catalogScroll);
   } else {
     render();
   }
+}
+
+async function openSkipped(): Promise<void> {
+  open('skipped', { skipped: 'loading' });
+  page.skipped = await load<Skipped>('skipped');
+  render();
 }
 
 async function openVideo(key: string): Promise<void> {
@@ -478,6 +569,33 @@ function readDetails(): Details {
   };
 }
 
+async function saveVideo(isMatchRemoved: boolean): Promise<void> {
+  const { video } = page;
+  const save = getInput('save-video');
+  if (!video || save.disabled) {
+    return;
+  }
+
+  save.disabled = true;
+  const chosen = isMatchRemoved ? null : page.chosen;
+  const details = readDetails();
+  try {
+    await send('save', { key: video.key, chosen, isMatchRemoved, details });
+    await openCatalog();
+  } catch {
+    Object.assign(page, { video: { ...video, details }, formError: 'save' });
+    shown = '';
+    render('#save-video');
+  }
+}
+
+function showRequestError(): void {
+  if (document.getElementById('folder')) {
+    Object.assign(page, { formError: 'request', folderError: null, warnings: [] });
+    render();
+  }
+}
+
 function keepFolderDraft(): void {
   page.folder = getInput('folder').value;
 }
@@ -491,14 +609,19 @@ const ACTIONS: Record<string, (id: string) => unknown> = {
     }
     document.getElementById(`tab-${id}`)?.focus();
   },
+  'to-watch': () => open('watch'),
   'to-settings': () => open('settings'),
+  skipped: openSkipped,
   'change-folder': () => open('settings'),
   'pick-folder': async () => {
-    const folder = await send<string | null>('pick-folder');
-    if (folder) {
-      keepFolderDraft();
-      Object.assign(page, { folder, folderError: null, warnings: [] });
-      render('#save');
+    try {
+      const folder = await send<string | null>('pick-folder');
+      if (folder) {
+        Object.assign(page, { folder, folderError: null, formError: null, warnings: [] });
+        render('#save');
+      }
+    } catch {
+      showRequestError();
     }
   },
   subtitles: () => open('subtitles', { login: '' }),
@@ -514,6 +637,7 @@ const ACTIONS: Record<string, (id: string) => unknown> = {
     page.isSearchOpen = false;
     updateSide();
   },
+  'remove-match': () => saveVideo(true),
   choose: (id) => {
     const film = Array.isArray(page.results) ? page.results[Number(id)] : null;
     if (film) {
@@ -525,7 +649,7 @@ const ACTIONS: Record<string, (id: string) => unknown> = {
     render(`[data-action=filter][data-id=${id}]`);
   },
   retry: async () => {
-    await send('retry');
+    await send('retry').catch(() => undefined);
     await updateStatus();
   },
   stop: () => {
@@ -538,16 +662,19 @@ const ACTIONS: Record<string, (id: string) => unknown> = {
 const FORMS: Record<string, () => unknown> = {
   folder: async () => {
     keepFolderDraft();
-    const { error, warnings, isStarted } = await send<ConfigureResult>('configure', {
+    const result = await send<ConfigureResult>('configure', {
       folder: page.folder,
       language,
       isConfirmed: page.warnings.length > 0,
-    });
-    if (isStarted) {
+    }).catch(() => null);
+    if (!result) {
+      showRequestError();
+    } else if (result.isStarted) {
       open('watch');
       await updateStatus();
     } else {
-      Object.assign(page, { folderError: error, warnings });
+      const { error, warnings } = result;
+      Object.assign(page, { folderError: error, formError: null, warnings });
       render(error ? '#folder' : '#save');
     }
   },
@@ -566,30 +693,16 @@ const FORMS: Record<string, () => unknown> = {
     });
   },
   search: searchFilm,
-  video: async () => {
-    const { video, chosen } = page;
-    const save = getInput('save-video');
-    if (!video || save.disabled) {
-      return;
-    }
-
-    save.disabled = true;
-    const details = readDetails();
-    try {
-      await send('save', { key: video.key, chosen, isMatchRemoved: false, details });
-      await openCatalog();
-    } catch {
-      Object.assign(page, { video: { ...video, details }, formError: 'save' });
-      shown = '';
-      render('#save-video');
-    }
-  },
+  video: () => saveVideo(false),
 };
 
 async function updateStatus(): Promise<void> {
   try {
     page.status = (await (await fetch('/api/status')).json()) as AppStatus;
     page.link = 'ok';
+    if (page.status.version !== version) {
+      location.reload();
+    }
   } catch {
     page.link = isStopRequested ? 'off' : 'lost';
   }
@@ -606,7 +719,7 @@ async function poll(): Promise<void> {
   setTimeout(() => void poll(), POLL_MS);
 }
 
-main.addEventListener('click', (event) => {
+document.body.addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-action]');
   if (target && !target.disabled) {
     void ACTIONS[target.dataset.action!]?.(target.dataset.id ?? '');
@@ -658,7 +771,7 @@ main.addEventListener('change', (event) => {
   }
 });
 
-main.addEventListener('keydown', (event) => {
+tabs.addEventListener('keydown', (event) => {
   const isTab = (event.target as HTMLElement).getAttribute('role') === 'tab';
   if (isTab && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
     const index = TABS.findIndex((id) => id === getActiveTab()) + (event.key === 'ArrowRight' ? 1 : -1);

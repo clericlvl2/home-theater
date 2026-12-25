@@ -3,15 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Home Theater</title>
-    <link rel="icon" href="data:," />
+    <title>Home Theater — управление</title>
+    <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
     <header>
+      <img class="logo" src="../assets/icon.svg" alt="" width="40" height="40" />
       <h1>Home Theater</h1>
-      <div id="languages" class="filter" role="group"></div>
     </header>
+    <div class="bar">
+      <div id="tabs"></div>
+      <div id="languages" class="languages" role="group"></div>
+    </div>
     <main id="main"></main>
     <script type="module" src="./page.ts"></script>
   </body>
