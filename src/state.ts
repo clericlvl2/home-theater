@@ -43,6 +43,15 @@ export type Details = {
   overview: string;
 };
 
+export type WatchData = {
+  isPlayed: boolean;
+  playCount: number;
+  positionTicks: number;
+  lastPlayedAt: string | null;
+  isFavorite: boolean;
+  isSeriesFavorite: boolean;
+};
+
 export type Library = { name: string; path: string };
 
 export type State = {
@@ -65,6 +74,10 @@ export type State = {
   /** TMDb ids that were set on Jellyfin items without links. */
   applied: Record<string, string>;
   links: Record<string, string>;
+  /** Watch data by source path, until the item of the new link gets it. */
+  history: Record<string, WatchData>;
+  /** The version of the naming rules that made the decisions. */
+  namingRules: number;
   /** Absolute paths of old links that could not be removed. */
   staleLinks: string[];
   unreadable: Record<string, string>;

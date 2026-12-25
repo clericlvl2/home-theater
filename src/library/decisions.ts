@@ -1,5 +1,5 @@
 import type { State } from '../state.ts';
-import { getFilmKey, getSeriesKey } from './keys.ts';
+import { getFilmKey, getSeriesKey, NAMING_RULES } from './keys.ts';
 import type { Unit } from './match.ts';
 
 const ORPHAN_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -24,6 +24,20 @@ export function hasDifferentChoices({ decisions, edits }: KnownVideos, keys: str
   const changes = keys.flatMap((key) => (edits[key] ? [JSON.stringify(edits[key])] : []));
 
   return new Set(matches).size > 1 || new Set(changes).size > 1;
+}
+
+/** Forgets failed searches once, because new rules give other titles. */
+export function forgetFailedSearches(state: State): void {
+  if (state.namingRules === NAMING_RULES) {
+    return;
+  }
+
+  for (const [key, decision] of Object.entries(state.decisions)) {
+    if (decision.status === 'unmatched' && !decision.isManual) {
+      delete state.decisions[key];
+    }
+  }
+  state.namingRules = NAMING_RULES;
 }
 
 /** Moves decisions and edits to the new keys of their videos. */

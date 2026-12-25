@@ -4,11 +4,12 @@ import { dirname, relative, resolve, sep } from 'node:path';
 import { isFilmDatabaseAvailable } from '../checks.ts';
 import { getErrorCode, runParallel } from '../files.ts';
 import { callJellyfin, type Session } from '../jellyfin/client.ts';
+import { keepHistory, writeHistory } from '../jellyfin/history.ts';
 import { logError } from '../log.ts';
 import { RUNTIME } from '../runtime/manifest.ts';
 import { type Decision, getNumberSetting, PATHS, type State } from '../state.ts';
 import { saveState } from '../store.ts';
-import { upgradeDecisions } from './decisions.ts';
+import { forgetFailedSearches, upgradeDecisions } from './decisions.ts';
 import {
   describeFile,
   type FileScan,
@@ -19,7 +20,7 @@ import {
   sortFiles,
   type VideoFile,
 } from './files.ts';
-import { adoptLinks, applyLinks, isText, planLinks, removeStaleLinks } from './links.ts';
+import { adoptLinks, applyLinks, isText, listMovedVideos, planLinks, removeStaleLinks } from './links.ts';
 import { groupUnits, matchUnit, type Unit } from './match.ts';
 import { parseVideos } from './parse.ts';
 
@@ -35,6 +36,8 @@ export type SyncOptions = {
   signal: AbortSignal;
   /** Videos of the previous sync, which may be unreadable now. */
   knownPaths: string[];
+  /** Asks for a scan without changes: a stop may interrupt the last one. */
+  mustRefresh: boolean;
   report: (stage: SyncStage, percent: number) => void;
 };
 export type SyncResult = {
@@ -53,7 +56,7 @@ export async function syncLibrary(
   state: State,
   folder: string,
   session: Session,
-  { signal, knownPaths, report }: SyncOptions,
+  { signal, knownPaths, mustRefresh, report }: SyncOptions,
 ): Promise<SyncResult> {
   const startedAt = Date.now();
   const scan = await listVideoFiles(folder);
@@ -81,7 +84,11 @@ export async function syncLibrary(
 
   const heldPaths = scan.skipped.map(({ path }) => relative(folder, path));
   upgradeDecisions(state, units, new Date(), (key) => heldPaths.some((path) => isKeyInside(key, path)));
+  forgetFailedSearches(state);
   const isDatabaseAvailable = await matchNewUnits(state, units, session, signal, (percent) => report('matching', percent));
+
+  await forgetDeletedHistory(state, folder);
+  await writeHistory(session, state, folder, units).catch(logError);
 
   if (state.isDirectFolder) {
     await saveState(state, PATHS.state);
@@ -89,11 +96,14 @@ export async function syncLibrary(
     return toResult(isDatabaseAvailable);
   }
 
-  const { changed, skipped: failed } = await applyLinks(state, folder, await planLinks(units, state));
+  const planned = await planLinks(units, state);
+  await keepHistory(session, state, folder, listMovedVideos(state.links, planned));
+  await saveState(state, PATHS.state);
+  const { changed, skipped: failed } = await applyLinks(state, folder, planned);
   await removeStaleLinks(state, folder);
   await saveState(state, PATHS.state);
 
-  if (changed > 0) {
+  if (changed > 0 || mustRefresh) {
     await callJellyfin(session, 'POST', '/Library/Refresh');
   }
 
@@ -165,6 +175,14 @@ async function findHeldFiles(
   }
 
   return held;
+}
+
+async function forgetDeletedHistory({ history }: State, folder: string): Promise<void> {
+  for (const source of Object.keys(history)) {
+    if (await isDeleted(folder, source)) {
+      delete history[source];
+    }
+  }
 }
 
 /** Trusts a missing file only if the directory above can be read. */

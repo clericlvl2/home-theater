@@ -103,6 +103,7 @@ export class App {
   private executable: string | null = null;
   private hasAutostart = false;
   private quickSyncs = 0;
+  private mustRefresh = false;
   private restarts: number[] = [];
   private isRestarting = false;
   private readonly stopController = new AbortController();
@@ -373,7 +374,7 @@ export class App {
         logError(`Links that could not be removed yet: ${state.staleLinks.length}`);
       }
       await removeLibraries(state, state.folder, this.session);
-      Object.assign(state, { unreadable: {}, ...(isNewFolder ? { decisions: {}, edits: {}, orphans: {} } : {}) });
+      Object.assign(state, { unreadable: {}, ...(isNewFolder ? { decisions: {}, edits: {}, orphans: {}, history: {} } : {}) });
       Object.assign(this, { units: [], skipped: [], notice: null });
     }
 
@@ -447,6 +448,7 @@ export class App {
 
     const server = await startServer(state, signal);
     this.server = server;
+    this.mustRefresh = true;
     void server.process.exited.then((code) => this.handleExit(server, code));
     await removeOldRuntime().catch(logError);
 
@@ -512,7 +514,10 @@ export class App {
     }
 
     const knownPaths = this.units.flatMap(({ videos }) => videos.map(({ file }) => file.path));
-    const result = await syncLibrary(state, state.folder, session, { signal, knownPaths, report });
+    const { mustRefresh } = this;
+    this.mustRefresh = true;
+    const result = await syncLibrary(state, state.folder, session, { signal, knownPaths, mustRefresh, report });
+    this.mustRefresh = false;
     this.units = result.units;
     this.skipped = result.skipped;
     this.scanMs = result.scanMs;

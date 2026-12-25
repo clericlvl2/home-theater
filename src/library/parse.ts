@@ -120,14 +120,12 @@ function findEpisode(file: VideoFile, known: KnownVideos): Episode | null {
 
   const exact = findMark(SEASON_EPISODE, text);
   if (exact) {
-    return toEpisode(parseText(text, exact.index), exact, false);
+    return toEpisode(parseSeries(file, text, exact.index), exact, false);
   }
 
   const worded = findWordedMark(text);
   if (worded) {
-    const title = getTitleBefore(text, worded.index);
-
-    return toEpisode((title ? null : getSeriesFolder(file)) ?? parseText(text, worded.index), worded, false);
+    return toEpisode(parseSeries(file, text, worded.index), worded, false);
   }
 
   const mark = findMark(EPISODE_ONLY, text);
@@ -208,6 +206,13 @@ function getSeriesFolder({ relativePath, folderName }: VideoFile): ParsedName | 
   const name = getFolderSeason(folderName) === null ? folders.at(-1) : folders.at(-2);
 
   return name ? parseFolderName(name) : null;
+}
+
+/** Takes the title before the mark, or else the name of the folder. */
+function parseSeries(file: VideoFile, text: string, markIndex: number): ParsedName {
+  const folder = getTitleBefore(text, markIndex) ? null : getSeriesFolder(file);
+
+  return folder ?? parseText(text, markIndex);
 }
 
 function parseFolderName(name: string): ParsedName {

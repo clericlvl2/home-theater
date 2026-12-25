@@ -3,7 +3,7 @@ import { basename, dirname, extname, join, parse, relative, sep } from 'node:pat
 
 import { exists, getErrorCode, isSamePath } from '../files.ts';
 import type { Decision, State } from '../state.ts';
-import { LIBRARY_DIR_NAME, type Skipped, type SkipReason, type VideoFile } from './files.ts';
+import { isVideoName, LIBRARY_DIR_NAME, type Skipped, type SkipReason, type VideoFile } from './files.ts';
 import type { Unit } from './match.ts';
 import type { ParsedVideo } from './parse.ts';
 
@@ -120,6 +120,15 @@ export async function applyLinks(state: State, folder: string, planned: Map<stri
   }
 
   return { changed, skipped };
+}
+
+/** Lists the tracked videos that the plan puts in another place. */
+export function listMovedVideos(links: Record<string, string>, planned: Map<string, string>): [string, string][] {
+  const plannedSources = new Set(planned.values());
+
+  return Object.entries(links).filter(
+    ([path, source]) => isVideoName(source) && planned.get(path) !== source && plannedSources.has(source),
+  );
 }
 
 export async function removeAllLinks(state: State, folder: string): Promise<void> {

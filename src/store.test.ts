@@ -6,6 +6,14 @@ import { join } from 'node:path';
 import { version } from '../package.json';
 import { loadState, saveState } from './store.ts';
 
+const WATCHED = {
+  isPlayed: true,
+  playCount: 1,
+  positionTicks: 0,
+  lastPlayedAt: '2026-01-01T00:00:00Z',
+  isFavorite: false,
+  isSeriesFavorite: false,
+};
 const ZEROS = '\0'.repeat(100);
 
 let directory: string;
@@ -85,14 +93,16 @@ test('drops only damaged fields and entries', async () => {
         bad: { status: 'matched', match: { name: 'Heat' }, isManual: true },
       },
       edits: { good: { title: 'Mine', year: null }, bad: { genres: 'one' } },
+      history: { good: WATCHED, bad: { ...WATCHED, playCount: '1' } },
       links: { 'Other/Heat.mkv': '/media/Heat.mkv', '../Heat.mkv': '/media/Heat.mkv', bad: 1 },
     }),
   );
   const state = await loadState(file);
 
-  expect(state).toMatchObject({ folder: '/media', port: 8096, appVersion: null, libraries: [] });
+  expect(state).toMatchObject({ folder: '/media', port: 8096, namingRules: 1, appVersion: null, libraries: [] });
   expect(Object.keys(state.decisions)).toEqual(['good', 'filled']);
   expect(state.edits).toEqual({ good: { title: 'Mine', year: null } });
+  expect(state.history).toEqual({ good: WATCHED });
   expect(state.links).toEqual({ 'Other/Heat.mkv': '/media/Heat.mkv' });
   expect(state).not.toHaveProperty('unknown');
 });

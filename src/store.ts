@@ -2,8 +2,17 @@ import { chmod, mkdir, open, readFile, rename } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
 
 import { version } from '../package.json';
+import { FIRST_NAMING_RULES, NAMING_RULES } from './library/keys.ts';
 import { logError } from './log.ts';
-import { type Candidate, type Decision, type Details, IS_WINDOWS, type Library, type State } from './state.ts';
+import {
+  type Candidate,
+  type Decision,
+  type Details,
+  IS_WINDOWS,
+  type Library,
+  type State,
+  type WatchData,
+} from './state.ts';
 
 const PRIVATE_FILE_MODE = 0o600;
 const DEFAULT_LIBRARY_PORT = 8096;
@@ -92,6 +101,8 @@ function createState(): State {
     orphans: {},
     applied: {},
     links: {},
+    history: {},
+    namingRules: NAMING_RULES,
     staleLinks: [],
     unreadable: {},
   };
@@ -109,7 +120,8 @@ function readState(stored: Record<string, unknown>): State {
   const decisions = readEntries(stored.decisions, isDecision);
   const edits = readEntries(stored.edits, isEdit);
   const links = readEntries(stored.links, isText, isInsideLibrary);
-  const dropped = decisions.dropped + edits.dropped + links.dropped;
+  const history = readEntries(stored.history, isWatchData);
+  const dropped = decisions.dropped + edits.dropped + links.dropped + history.dropped;
   if (dropped > 0) {
     logError(`Damaged entries in the state: ${dropped}`);
   }
@@ -132,6 +144,8 @@ function readState(stored: Record<string, unknown>): State {
     orphans: readEntries(stored.orphans, isDate).values,
     applied: readEntries(stored.applied, isText).values,
     links: links.values,
+    history: history.values,
+    namingRules: pick('namingRules', isCount, FIRST_NAMING_RULES),
     staleLinks: pick('staleLinks', isTextList, []),
     unreadable: readEntries(stored.unreadable, isText).values,
   };
@@ -175,6 +189,10 @@ function isPort(value: unknown): value is number {
   return Number.isInteger(value) && Number(value) > 0 && Number(value) <= LAST_PORT;
 }
 
+function isCount(value: unknown): value is number {
+  return Number.isInteger(value) && Number(value) >= 0;
+}
+
 function isPidOrNull(value: unknown): value is number | null {
   return value === null || (Number.isInteger(value) && Number(value) > 0);
 }
@@ -214,6 +232,15 @@ function isDecision(value: unknown): value is Decision {
     default:
       return false;
   }
+}
+
+function isWatchData(value: unknown): value is WatchData {
+  return (
+    isObject(value) &&
+    [value.isPlayed, value.isFavorite, value.isSeriesFavorite].every(isFlag) &&
+    [value.playCount, value.positionTicks].every(isCount) &&
+    (value.lastPlayedAt === null || isDate(value.lastPlayedAt))
+  );
 }
 
 function isEdit(value: unknown): value is Partial<Details> {

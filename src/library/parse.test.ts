@@ -52,6 +52,17 @@ describe('season and episode in words', () => {
   });
 });
 
+describe('marks without a title', () => {
+  test.each([
+    ['Show/Season 1/S01E02.mkv', 'Show (null) S1E2'],
+    ['Show/1x02.mkv', 'Show (null) S1E2'],
+    ['Show (2010)/S02/S02E03.1080p.mkv', 'Show (2010) S2E3'],
+    ['S01E02.mkv', 'S01E02 (null) S1E2'],
+  ])('%s', (path, expected) => {
+    expect(parse([path])).toEqual([expected]);
+  });
+});
+
 describe('season folders', () => {
   test.each([
     ['Breaking Bad/Season 1/01. Pilot.mkv', 'Breaking Bad (null) S1E1'],

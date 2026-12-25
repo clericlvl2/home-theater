@@ -31,10 +31,12 @@ export async function listItems(session: Session): Promise<LibraryItem[]> {
 }
 
 /** Builds maps by path once, because a library may have many videos. */
-export function createItemFinder(items: LibraryItem[]): (path: string, hasOwnFolder: boolean) => LibraryItem | null {
-  const byPath = new Map<string, LibraryItem>();
-  const seriesByPath = new Map<string, LibraryItem>();
-  const filmsByFolder = new Map<string, LibraryItem>();
+export function createItemFinder<Item extends { Path?: string; Type: string }>(
+  items: Item[],
+): (path: string, hasOwnFolder: boolean) => Item | null {
+  const byPath = new Map<string, Item>();
+  const seriesByPath = new Map<string, Item>();
+  const filmsByFolder = new Map<string, Item>();
   for (const item of items.filter(({ Path }) => Path).toReversed()) {
     const path = item.Path!;
     byPath.set(path, item);

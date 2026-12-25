@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 
 import type { Decision, State } from '../state.ts';
 import { loadState } from '../store.ts';
-import { upgradeDecisions } from './decisions.ts';
+import { forgetFailedSearches, upgradeDecisions } from './decisions.ts';
 import oldNames from './fixtures/v0.1.0.json';
 import { groupUnits, type Unit } from './match.ts';
 import { parseVideos } from './parse.ts';
@@ -85,4 +85,24 @@ test('does not count the days of unreadable folders', () => {
   upgrade([], TODAY, () => true);
 
   expect(state.orphans).toEqual({});
+});
+
+test('searches again once after a change of the naming rules', () => {
+  const failed: Decision = { status: 'unmatched', candidates: [], isManual: false };
+  const kept = { matched: createMatch('5'), filled: { status: 'filled', isManual: true } } as const;
+  state.namingRules = 1;
+  state.decisions = { ...kept, failed };
+  forgetFailedSearches(state);
+  expect(state.decisions).toEqual(kept);
+
+  state.decisions = { failed };
+  forgetFailedSearches(state);
+  expect(state.decisions).toEqual({ failed });
+});
+
+test('takes the match of files without a title', () => {
+  state.decisions['series:Show/Season 1:s01e02'] = createMatch('5');
+  const [unit] = upgrade(['Show/Season 1/S01E01.mkv', 'Show/Season 1/S01E02.mkv']);
+
+  expect(state.decisions).toEqual({ [unit!.key]: createMatch('5') });
 });
