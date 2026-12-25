@@ -1,5 +1,5 @@
 import { link, mkdir, readdir, rm, rmdir, stat, statfs, writeFile } from 'node:fs/promises';
-import { networkInterfaces } from 'node:os';
+import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 import { LIBRARY_DIR_NAME } from './library/files.ts';
@@ -11,7 +11,13 @@ const TMDB_URL = 'https://api.themoviedb.org/3/configuration';
 const TMDB_TIMEOUT_MS = 10_000;
 const UNAUTHORIZED = 401;
 const VIRTUAL_INTERFACE = /^(?:docker|br-|veth|virbr|vmnet|vboxnet|vEthernet|tun|tap|wg|tailscale|CloudflareWARP)/i;
-const PRIVATE_NETWORKS = [/^192\.168\./, /^10\./, /^172\.(?:1[6-9]|2\d|3[01])\./];
+const PRIVATE_NETWORKS = [
+  /^192\.168\.(?!56\.)/,
+  /^10\./,
+  /^172\.(?:1[6-9]|2\d|3[01])\./,
+  /^192\.168\.56\./,
+];
+const SINGLE_HOST_MASK = '255.255.255.255';
 
 export type FolderError = 'empty' | 'relative' | 'file' | 'unavailable';
 export type SetupWarning = { kind: 'space'; freeGb: number; neededGb: number } | { kind: 'single-list' };
@@ -71,13 +77,18 @@ export async function isFilmDatabaseAvailable(): Promise<boolean> {
   );
 }
 
-export function getLocalAddresses(): string[] {
+/** Picks one address for other devices, the most common networks first. */
+export function getLocalAddress(
+  interfaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
+): string | null {
   const getRank = (address: string) => PRIVATE_NETWORKS.findIndex((network) => network.test(address));
-
-  return Object.entries(networkInterfaces())
+  const [first] = Object.entries(interfaces)
     .filter(([name]) => !VIRTUAL_INTERFACE.test(name))
     .flatMap(([, addresses]) => addresses ?? [])
-    .filter(({ family, internal, address }) => family === 'IPv4' && !internal && getRank(address) >= 0)
+    .filter(({ family, internal, netmask }) => family === 'IPv4' && !internal && netmask !== SINGLE_HOST_MASK)
     .map(({ address }) => address)
+    .filter((address) => getRank(address) >= 0)
     .sort((a, b) => getRank(a) - getRank(b));
+
+  return first ?? null;
 }

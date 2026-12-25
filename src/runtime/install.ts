@@ -1,39 +1,75 @@
 import { createReadStream } from 'node:fs';
-import { access, mkdir, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
+import { exists, renameWithRetry, waitForAll } from '../files.ts';
 import { IS_WINDOWS, PATHS } from '../state.ts';
 import { type Archive, LINUX_WRAPPERS, RUNTIME } from './manifest.ts';
 
 const AR_SIGNATURE_BYTES = 8;
 const AR_HEADER_BYTES = 60;
+const PARTIAL_CONTENT = 206;
 const WINDOWS_TAR = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe');
+const RUNTIME_DIRECTORY = /^(?:server|ffmpeg|drivers)-/;
 
-type ReportProgress = (loadedBytes: number, totalBytes: number) => void;
+export type InstallStage = 'installing' | 'unpacking';
+type ReportProgress = (stage: InstallStage, percent: number | null) => void;
+type Download = { archive: Archive; file: string };
 
-export async function installRuntime(reportProgress: ReportProgress): Promise<void> {
-  const missing: Archive[] = [];
+/** Marks the errors that an internet connection may fix. */
+export class DownloadError extends Error {}
+
+export async function installRuntime(signal: AbortSignal, report: ReportProgress): Promise<void> {
+  const missing: Download[] = [];
   for (const archive of RUNTIME.archives) {
     if (!(await exists(archive.directory))) {
-      missing.push(archive);
+      missing.push({ archive, file: join(PATHS.downloads, basename(archive.url)) });
     }
   }
 
-  const totalBytes = missing.reduce((sum, archive) => sum + archive.bytes, 0);
-  const loaded = missing.map(() => 0);
-
-  await Promise.all(
-    missing.map((archive, index) =>
-      installArchive(archive, (bytes) => {
-        loaded[index] = bytes;
-        reportProgress(loaded.reduce((sum, value) => sum + value, 0), totalBytes);
-      }),
-    ),
-  );
+  if (missing.length > 0) {
+    report('installing', 0);
+    await downloadAll(missing, signal, (percent) => report('installing', percent));
+    report('unpacking', null);
+    await waitForAll(missing.map(unpack));
+  }
 
   if (!IS_WINDOWS) {
     await writeWrappers();
   }
+}
+
+/** Removes the directories of earlier versions. */
+export async function removeOldRuntime(): Promise<void> {
+  const current = new Set(RUNTIME.archives.map(({ directory }) => basename(directory)));
+  for (const name of await readdir(PATHS.runtime)) {
+    if (RUNTIME_DIRECTORY.test(name) && !current.has(name)) {
+      await rm(join(PATHS.runtime, name), { recursive: true, force: true });
+    }
+  }
+}
+
+/** Stops the other downloads after an error, to let the user retry. */
+async function downloadAll(downloads: Download[], signal: AbortSignal, report: (percent: number) => void): Promise<void> {
+  await mkdir(PATHS.downloads, { recursive: true });
+  const failure = new AbortController();
+  const anySignal = AbortSignal.any([signal, failure.signal]);
+  const totalBytes = downloads.reduce((sum, { archive }) => sum + archive.bytes, 0);
+  const loaded = downloads.map(() => 0);
+
+  await waitForAll(
+    downloads.map(async ({ archive, file }, index) => {
+      try {
+        await download(archive, file, anySignal, (bytes) => {
+          loaded[index] = bytes;
+          report(Math.floor((loaded.reduce((sum, value) => sum + value, 0) / totalBytes) * 100));
+        });
+      } catch (error) {
+        failure.abort(error);
+        throw failure.signal.reason;
+      }
+    }),
+  );
 }
 
 /** Sets the library path for ffmpeg only: it would break Jellyfin. */
@@ -47,34 +83,25 @@ async function writeWrappers(): Promise<void> {
   }
 }
 
-async function installArchive(archive: Archive, reportBytes: (bytes: number) => void): Promise<void> {
-  const file = join(PATHS.downloads, basename(archive.url));
-  await mkdir(PATHS.downloads, { recursive: true });
-
-  if (!(await exists(file)) || (await hashFile(file)) !== archive.sha256) {
-    await download(archive.url, file, reportBytes);
-    if ((await hashFile(file)) !== archive.sha256) {
-      await rm(file);
-      throw new Error(`Checksum mismatch: ${basename(file)}`);
-    }
-  }
-  reportBytes(archive.bytes);
-
+async function unpack({ archive, file }: Download): Promise<void> {
   const draft = `${archive.directory}.new`;
   await rm(draft, { recursive: true, force: true });
   await mkdir(draft, { recursive: true });
 
   const tarball = extname(file) === '.deb' ? await extractDebData(file) : file;
-  const unpack = Bun.spawn([IS_WINDOWS ? WINDOWS_TAR : 'tar', '-xf', tarball, '-C', draft], {
+  const child = Bun.spawn([IS_WINDOWS ? WINDOWS_TAR : 'tar', '-xf', tarball, '-C', draft], {
+    stdin: 'ignore',
     stdout: 'ignore',
     stderr: 'pipe',
+    windowsHide: true,
   });
-  if ((await unpack.exited) !== 0) {
-    throw new Error(`Cannot unpack ${basename(file)}: ${await new Response(unpack.stderr).text()}`);
+  const errors = await new Response(child.stderr).text();
+  if ((await child.exited) !== 0) {
+    throw new Error(`Cannot unpack ${basename(file)}: ${errors}`);
   }
 
-  await rename(draft, archive.directory);
-  await rm(file);
+  await renameWithRetry(draft, archive.directory);
+  await rm(file, { force: true });
   await rm(tarball, { force: true });
 }
 
@@ -99,23 +126,70 @@ async function extractDebData(file: string): Promise<string> {
   throw new Error(`No data archive in ${basename(file)}`);
 }
 
-async function download(url: string, file: string, reportBytes: (bytes: number) => void): Promise<void> {
-  const response = await fetch(url);
-  if (!response.ok || !response.body) {
-    throw new Error(`Cannot download ${url}: HTTP ${response.status}`);
+/** Downloads the missing rest of a file and checks the whole file. */
+async function download(
+  { url, bytes, sha256 }: Archive,
+  file: string,
+  signal: AbortSignal,
+  reportBytes: (bytes: number) => void,
+): Promise<void> {
+  const size = await getSize(file);
+  if (size !== bytes) {
+    await downloadRest(url, file, size < bytes ? size : 0, signal, reportBytes);
+  }
+  if ((await getSize(file)) < bytes) {
+    throw new DownloadError(`Connection lost: ${url}`);
   }
 
-  const output = await open(file, 'w');
-  let loaded = 0;
+  if ((await hashFile(file)) !== sha256) {
+    await rm(file, { force: true });
+    throw new DownloadError(`Checksum mismatch: ${basename(file)}`);
+  }
+  reportBytes(bytes);
+}
+
+async function downloadRest(
+  url: string,
+  file: string,
+  start: number,
+  signal: AbortSignal,
+  reportBytes: (bytes: number) => void,
+): Promise<void> {
+  const headers: Record<string, string> = start > 0 ? { Range: `bytes=${start}-` } : {};
+  const response = await fetch(url, { headers, signal }).catch((error: unknown) => {
+    throw toDownloadError(url, error);
+  });
+  if (!response.ok || !response.body) {
+    throw new DownloadError(`Cannot download ${url}: HTTP ${response.status}`);
+  }
+
+  const isResumed = response.status === PARTIAL_CONTENT;
+  const output = await open(file, isResumed ? 'a' : 'w');
+  const reader = response.body.getReader();
+  let loaded = isResumed ? start : 0;
   try {
-    for await (const chunk of response.body) {
-      await output.write(chunk);
-      loaded += chunk.byteLength;
+    for (;;) {
+      const { done, value } = await reader.read().catch((error: unknown) => {
+        throw toDownloadError(url, error);
+      });
+      if (done) {
+        break;
+      }
+      await output.write(value);
+      loaded += value.byteLength;
       reportBytes(loaded);
     }
   } finally {
     await output.close();
   }
+}
+
+function toDownloadError(url: string, error: unknown): DownloadError {
+  return new DownloadError(`Cannot download ${url}: ${error instanceof Error ? error.message : String(error)}`);
+}
+
+async function getSize(file: string): Promise<number> {
+  return (await stat(file).catch(() => null))?.size ?? 0;
 }
 
 async function hashFile(file: string): Promise<string> {
@@ -125,11 +199,4 @@ async function hashFile(file: string): Promise<string> {
   }
 
   return hash.digest('hex');
-}
-
-async function exists(path: string): Promise<boolean> {
-  return access(path).then(
-    () => true,
-    () => false,
-  );
 }

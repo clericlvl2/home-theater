@@ -2,6 +2,9 @@ import { version } from '../../package.json';
 
 const CLIENT_HEADER = `MediaBrowser Client="Home Theater", Device="Server", DeviceId="home-theater", Version="${version}"`;
 const REQUEST_TIMEOUT_MS = 30_000;
+const UNAUTHORIZED = 401;
+
+export const VIEWER_NAME = 'home';
 
 export class JellyfinError extends Error {
   constructor(
@@ -34,6 +37,10 @@ export async function callJellyfin<Result = null>(
   }
 
   return (text ? JSON.parse(text) : null) as Result;
+}
+
+export function isUnauthorized(error: unknown): boolean {
+  return error instanceof JellyfinError && error.status === UNAUTHORIZED;
 }
 
 export async function signIn(baseUrl: string, name: string, password: string): Promise<Session> {

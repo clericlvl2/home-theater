@@ -1,11 +1,10 @@
 import type { State } from '../state.ts';
-import { callJellyfin, JellyfinError, type Session } from './client.ts';
+import { callJellyfin, isUnauthorized, type Session } from './client.ts';
 
 const PLUGIN_NAME = 'Open Subtitles';
 const PLUGIN_ID = '4b9ed42f-5185-48b5-9803-6ff2989014c4';
 const INSTALL_TIMEOUT_MS = 60_000;
 const POLL_MS = 1000;
-const UNAUTHORIZED = 401;
 
 type Plugin = { Id: string };
 type Library = { ItemId: string; LibraryOptions: Record<string, unknown> };
@@ -43,7 +42,7 @@ export async function checkSubtitleAccount(
 
     return true;
   } catch (error) {
-    if (error instanceof JellyfinError && error.status === UNAUTHORIZED) {
+    if (isUnauthorized(error)) {
       return false;
     }
     throw error;

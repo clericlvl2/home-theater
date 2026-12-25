@@ -1,51 +1,113 @@
-import { link, mkdir, readdir, rm, rmdir, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, parse, sep } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { dirname, relative, resolve, sep } from 'node:path';
 
 import { isFilmDatabaseAvailable } from '../checks.ts';
+import { getErrorCode, runParallel } from '../files.ts';
 import { callJellyfin, type Session } from '../jellyfin/client.ts';
-import { LIBRARY_FOLDERS } from '../jellyfin/setup.ts';
+import { logError } from '../log.ts';
 import { RUNTIME } from '../runtime/manifest.ts';
-import { type Decision, saveState, type State } from '../state.ts';
-import { LIBRARY_DIR_NAME, listVideoFiles, type VideoFile } from './files.ts';
+import { type Decision, getNumberSetting, PATHS, type State } from '../state.ts';
+import { saveState } from '../store.ts';
+import { upgradeDecisions } from './decisions.ts';
+import {
+  describeFile,
+  type FileScan,
+  isVideoName,
+  LIBRARY_DIR_NAME,
+  listVideoFiles,
+  type Skipped,
+  sortFiles,
+  type VideoFile,
+} from './files.ts';
+import { adoptLinks, applyLinks, isText, planLinks, removeStaleLinks } from './links.ts';
 import { groupUnits, matchUnit, type Unit } from './match.ts';
 import { parseVideos } from './parse.ts';
 
-const STABLE_AFTER_MS = 2 * 60 * 1000;
+const STABLE_AFTER_MS = getNumberSetting('HOME_THEATER_STABLE_MS', 2 * 60 * 1000);
 const PROBE_TIMEOUT_MS = 20_000;
-const MAX_PARALLEL = 4;
-const SUBTITLE_EXTENSIONS = new Set(['.srt', '.ass', '.ssa', '.vtt']);
-const LOCK_SOURCES = {
-  movie: '<movie><lockdata>true</lockdata></movie>',
-  series: '<tvshow><lockdata>true</lockdata></tvshow>',
-} as const;
-const QUALITY = /(?<!\d)(2160|1080|720|576|480)[pi]?(?!\d)/i;
+const PROBE_RETRY_MINUTES = [5, 10, 20, 60];
+const MINUTE_MS = 60_000;
+const MATCHES_PER_SAVE = 20;
+const MISSING_FILE_ERRORS = new Set(['ENOENT', 'ENOTDIR']);
 
-export type SyncResult = { units: Unit[]; isDatabaseAvailable: boolean };
+export type SyncStage = 'checking' | 'matching';
+export type SyncOptions = {
+  signal: AbortSignal;
+  /** Videos of the previous sync, which may be unreadable now. */
+  knownPaths: string[];
+  report: (stage: SyncStage, percent: number) => void;
+};
+export type SyncResult = {
+  units: Unit[];
+  isEmpty: boolean;
+  isDatabaseAvailable: boolean;
+  skipped: Skipped[];
+  scanMs: number;
+};
 
-export async function syncLibrary(state: State, folder: string, session: Session): Promise<SyncResult> {
-  const files = await selectReadyFiles(state, folder, await listVideoFiles(folder));
-  const units = groupUnits(parseVideos(files));
-  const isDatabaseAvailable = await matchNewUnits(state, units, session);
+type ProbeResult = 'playable' | 'unreadable' | 'timeout';
 
-  if (state.isDirectFolder) {
-    await saveState(state);
+const timedOutProbes = new Map<string, { attempts: number; nextAt: number }>();
 
-    return { units, isDatabaseAvailable };
+export async function syncLibrary(
+  state: State,
+  folder: string,
+  session: Session,
+  { signal, knownPaths, report }: SyncOptions,
+): Promise<SyncResult> {
+  const startedAt = Date.now();
+  const scan = await listVideoFiles(folder);
+  if (!state.isDirectFolder) {
+    await adoptLinks(state, folder, scan.files);
+  }
+  const heldFiles = await findHeldFiles(state, folder, scan, knownPaths);
+  const scanMs = Date.now() - startedAt;
+
+  const isDetached = await isDriveDetached(state, folder, scan);
+  const { ready, skipped } = await selectReadyFiles(state, scan.files, knownPaths, signal, (percent) =>
+    report('checking', percent),
+  );
+  const units = groupUnits(parseVideos(sortFiles([...ready, ...heldFiles]), state));
+  const toResult = (isDatabaseAvailable: boolean, failed: Skipped[] = []): SyncResult => ({
+    units,
+    isEmpty: isDetached || units.length === 0,
+    isDatabaseAvailable,
+    skipped: [...scan.skipped, ...skipped, ...failed].map(({ path, reason }) => ({ path: relative(folder, path), reason })),
+    scanMs,
+  });
+  if (isDetached) {
+    return toResult(true);
   }
 
-  const planned = await planLinks(units, state.decisions);
-  const { added, removed } = await applyLinks(state, folder, planned);
-  await saveState(state);
+  const heldPaths = scan.skipped.map(({ path }) => relative(folder, path));
+  upgradeDecisions(state, units, new Date(), (key) => heldPaths.some((path) => isKeyInside(key, path)));
+  const isDatabaseAvailable = await matchNewUnits(state, units, session, signal, (percent) => report('matching', percent));
 
-  if (added + removed > 0) {
+  if (state.isDirectFolder) {
+    await saveState(state, PATHS.state);
+
+    return toResult(isDatabaseAvailable);
+  }
+
+  const { changed, skipped: failed } = await applyLinks(state, folder, await planLinks(units, state));
+  await removeStaleLinks(state, folder);
+  await saveState(state, PATHS.state);
+
+  if (changed > 0) {
     await callJellyfin(session, 'POST', '/Library/Refresh');
   }
 
-  return { units, isDatabaseAvailable };
+  return toResult(isDatabaseAvailable, failed);
 }
 
 /** Matches new videos. Saves an empty result only if TMDb answers. */
-async function matchNewUnits(state: State, units: Unit[], session: Session): Promise<boolean> {
+async function matchNewUnits(
+  state: State,
+  units: Unit[],
+  session: Session,
+  signal: AbortSignal,
+  report: (percent: number) => void,
+): Promise<boolean> {
   const newUnits = units.filter((unit) => !state.decisions[unit.key]);
   if (newUnits.length === 0) {
     return true;
@@ -56,7 +118,9 @@ async function matchNewUnits(state: State, units: Unit[], session: Session): Pro
 
   const empty: [string, Decision][] = [];
   let hasFailure = false;
-  await runParallel(newUnits, async (unit) => {
+  let done = 0;
+  report(0);
+  await runParallel(newUnits, signal, async (unit) => {
     try {
       const decision = await matchUnit(session, unit, state.language);
       if (decision.status === 'unmatched' && decision.candidates.length === 0) {
@@ -65,8 +129,14 @@ async function matchNewUnits(state: State, units: Unit[], session: Session): Pro
         state.decisions[unit.key] = decision;
       }
     } catch (error) {
-      console.error(error);
+      logError(error);
       hasFailure = true;
+    }
+
+    done += 1;
+    report(toPercent(done, newUnits.length));
+    if (done % MATCHES_PER_SAVE === 0) {
+      await saveState(state, PATHS.state);
     }
   });
 
@@ -78,255 +148,143 @@ async function matchNewUnits(state: State, units: Unit[], session: Session): Pro
   return isAvailable && !hasFailure;
 }
 
-/** Plans the links. Adds NFO files to stop Jellyfin's own search. */
-export async function planLinks(units: Unit[], decisions: Record<string, Decision>): Promise<Map<string, string>> {
-  const planned = new Map<string, string>();
-  const taken = new Set<string>();
-  const subtitles = new Map<string, string[]>();
-
-  for (const unit of units) {
-    const decision = decisions[unit.key];
-    if (decision?.status === 'filled') {
-      planned.set(getLockPath(unit), LOCK_SOURCES[unit.kind]);
-    }
-
-    for (const video of unit.videos) {
-      const base = getLibraryBase(unit, video.season, video.episode, decision) ?? getOtherBase(video.file);
-      const extension = extname(video.file.fileName).toLowerCase();
-      const target = getFreeBase(taken, base, extension, video.file.fileName);
-      taken.add(`${target}${extension}`.toLowerCase());
-      planned.set(`${target}${extension}`, video.file.path);
-
-      const directory = dirname(video.file.path);
-      if (!subtitles.has(directory)) {
-        subtitles.set(directory, await listSubtitles(directory));
-      }
-      const stem = parse(video.file.fileName).name;
-      for (const name of subtitles.get(directory)!) {
-        if (name.startsWith(`${stem}.`)) {
-          planned.set(`${target}${name.slice(stem.length)}`, join(directory, name));
-        }
-      }
-    }
-  }
-
-  return planned;
-}
-
-export async function removeAllLinks(state: State, folder: string): Promise<void> {
-  const library = join(folder, LIBRARY_DIR_NAME);
-  for (const path of Object.keys(state.links)) {
-    await rm(join(library, path), { force: true });
-    await removeEmptyParents(library, dirname(path));
-  }
-  state.links = {};
-}
-
-async function applyLinks(
-  state: State,
+/** Finds known videos that the scan missed, but that are not deleted. */
+async function findHeldFiles(
+  { links }: State,
   folder: string,
-  planned: Map<string, string>,
-): Promise<{ added: number; removed: number }> {
-  const library = join(folder, LIBRARY_DIR_NAME);
-  const isFolderEmpty = planned.size === 0 && Object.keys(state.links).length > 0;
-  if (isFolderEmpty && !(await hasEntriesBesidesLibrary(folder))) {
-    return { added: 0, removed: 0 };
-  }
-
-  let added = 0;
-  let removed = 0;
-
-  for (const [path, source] of Object.entries(state.links)) {
-    if (planned.get(path) !== source) {
-      await rm(join(library, path), { force: true });
-      await removeEmptyParents(library, dirname(path));
-      delete state.links[path];
-      removed += 1;
+  { files }: FileScan,
+  knownPaths: string[],
+): Promise<VideoFile[]> {
+  const scanned = new Set(files.map(({ path }) => path));
+  const known = new Set([...Object.values(links).filter((source) => !isText(source)), ...knownPaths]);
+  const held: VideoFile[] = [];
+  for (const path of known) {
+    if (!scanned.has(path) && isVideoName(path) && !(await isDeleted(folder, path))) {
+      held.push(describeFile(folder, path, 0, 0));
     }
   }
 
-  for (const [path, source] of planned) {
-    const target = join(library, path);
-    const isPlaced = await isInPlace(source, target);
-    if (state.links[path] === source && isPlaced) {
-      continue;
-    }
-
-    if (!isPlaced) {
-      if (state.links[path]) {
-        await rm(target, { force: true });
-      }
-      await mkdir(dirname(target), { recursive: true });
-      await (isLock(source) ? writeFile(target, source) : link(source, target));
-    }
-    state.links[path] = source;
-    added += 1;
-  }
-
-  return { added, removed };
+  return held;
 }
 
-async function selectReadyFiles(state: State, folder: string, files: VideoFile[]): Promise<VideoFile[]> {
-  const linked = new Set(Object.values(state.links));
-  const ready = new Set<VideoFile>();
+/** Trusts a missing file only if the directory above can be read. */
+async function isDeleted(folder: string, path: string): Promise<boolean> {
+  try {
+    await stat(path);
 
-  await runParallel(files, async (file) => {
-    if (linked.has(file.path)) {
-      ready.add(file);
-      return;
+    return false;
+  } catch (error) {
+    if (!MISSING_FILE_ERRORS.has(getErrorCode(error))) {
+      return false;
     }
+  }
 
-    const version = `${file.size}:${file.modifiedAt}`;
-    if (Date.now() - file.modifiedAt < STABLE_AFTER_MS || state.unreadable[file.relativePath] === version) {
-      return;
+  const root = resolve(folder);
+  for (let directory = dirname(path); directory.length >= root.length; directory = dirname(directory)) {
+    try {
+      await readdir(directory);
+
+      return true;
+    } catch (error) {
+      if (!MISSING_FILE_ERRORS.has(getErrorCode(error)) || directory === dirname(directory)) {
+        return false;
+      }
     }
+  }
 
-    if (await isPlayable(file.path)) {
-      delete state.unreadable[file.relativePath];
-      ready.add(file);
+  return false;
+}
+
+/** Recognizes an empty mount point, which looks like deleted videos. */
+async function isDriveDetached({ links }: State, folder: string, { files, skipped }: FileScan): Promise<boolean> {
+  if (files.length > 0 || skipped.length > 0 || Object.keys(links).length === 0) {
+    return false;
+  }
+
+  return (await readdir(folder)).every((name) => name === LIBRARY_DIR_NAME);
+}
+
+function isKeyInside(key: string, path: string): boolean {
+  const location = key.slice(key.indexOf(':') + 1);
+
+  return location === path || location.startsWith(`${path}${sep}`) || location.startsWith(`${path}:`);
+}
+
+async function selectReadyFiles(
+  state: State,
+  files: VideoFile[],
+  knownPaths: string[],
+  signal: AbortSignal,
+  report: (percent: number) => void,
+): Promise<{ ready: VideoFile[]; skipped: Skipped[] }> {
+  const known = new Set([...Object.values(state.links), ...knownPaths]);
+  const ready = files.filter(({ path }) => known.has(path));
+  const newFiles = files.filter(({ path }) => !known.has(path));
+  const skipped: Skipped[] = [];
+  let done = 0;
+
+  await runParallel(newFiles, signal, async (file) => {
+    const { path, relativePath, size, modifiedAt } = file;
+    const version = `${size}:${modifiedAt}`;
+    if (Date.now() - modifiedAt < STABLE_AFTER_MS) {
+      skipped.push({ path, reason: 'waiting' });
+    } else if (state.unreadable[relativePath] === version) {
+      skipped.push({ path, reason: 'unreadable' });
     } else {
-      state.unreadable[file.relativePath] = version;
+      const result = await probe(path);
+      if (result === 'playable') {
+        ready.push(file);
+      } else {
+        skipped.push({ path, reason: 'unreadable' });
+      }
+      if (result === 'unreadable') {
+        state.unreadable[relativePath] = version;
+      } else {
+        delete state.unreadable[relativePath];
+      }
     }
+
+    done += 1;
+    report(toPercent(done, newFiles.length));
   });
 
-  return files.filter((file) => ready.has(file) && file.path.startsWith(folder));
+  return { ready, skipped };
 }
 
-async function isPlayable(path: string): Promise<boolean> {
+/** Checks a video. After a timeout, waits longer before each new try. */
+async function probe(path: string): Promise<ProbeResult> {
+  const previous = timedOutProbes.get(path);
+  if (previous && Date.now() < previous.nextAt) {
+    return 'timeout';
+  }
+
+  const result = await runProbe(path);
+  if (result === 'timeout') {
+    const attempts = (previous?.attempts ?? 0) + 1;
+    const minutes = PROBE_RETRY_MINUTES[Math.min(attempts, PROBE_RETRY_MINUTES.length) - 1]!;
+    timedOutProbes.set(path, { attempts, nextAt: Date.now() + minutes * MINUTE_MS });
+  } else {
+    timedOutProbes.delete(path);
+  }
+
+  return result;
+}
+
+async function runProbe(path: string): Promise<ProbeResult> {
   const child = Bun.spawn(
     [RUNTIME.ffprobe, '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', path],
     { stdin: 'ignore', stdout: 'pipe', stderr: 'ignore', timeout: PROBE_TIMEOUT_MS, windowsHide: true },
   );
+  const startedAt = Date.now();
   const output = await new Response(child.stdout).text();
-
-  return (await child.exited) === 0 && output.trim() !== '';
-}
-
-function getLibraryBase(
-  unit: Unit,
-  season: number | null,
-  episode: number | null,
-  decision: Decision | undefined,
-): string | null {
-  if (decision?.status === 'filled') {
-    const name = getFilledName(unit);
-
-    return unit.kind === 'movie'
-      ? join(LIBRARY_FOLDERS.movies, name, name)
-      : join(LIBRARY_FOLDERS.shows, name, ...getEpisodePath(name, season, episode));
-  }
-  if (decision?.status !== 'matched') {
-    return null;
+  const code = await child.exited;
+  if (code === 0 && output.trim() !== '') {
+    return 'playable';
   }
 
-  const { name, year, tmdbId } = decision.match;
-  const safeName = toSafeName(name);
-  const title = `${safeName}${year === null ? '' : ` (${year})`} [tmdbid-${tmdbId}]`;
-
-  if (unit.kind === 'movie') {
-    return join(LIBRARY_FOLDERS.movies, title, title);
-  }
-
-  return join(LIBRARY_FOLDERS.shows, title, ...getEpisodePath(safeName, season, episode));
+  return Date.now() - startedAt >= PROBE_TIMEOUT_MS ? 'timeout' : 'unreadable';
 }
 
-function getEpisodePath(name: string, season: number | null, episode: number | null): [string, string] {
-  const seasonNumber = String(season ?? 1).padStart(2, '0');
-  const episodeNumber = String(episode ?? 0).padStart(2, '0');
-
-  return [`Season ${seasonNumber}`, `${name} S${seasonNumber}E${episodeNumber}`];
-}
-
-/** Builds a name from the file name, so that edits keep the path. */
-function getFilledName({ key, title }: Unit): string {
-  return `${toSafeName(title)} ${Bun.hash(key).toString(36).slice(0, 8)}`;
-}
-
-function getLockPath(unit: Unit): string {
-  const name = getFilledName(unit);
-
-  return unit.kind === 'movie'
-    ? join(LIBRARY_FOLDERS.movies, name, `${name}.nfo`)
-    : join(LIBRARY_FOLDERS.shows, name, 'tvshow.nfo');
-}
-
-function isLock(source: string): boolean {
-  return Object.values<string>(LOCK_SOURCES).includes(source);
-}
-
-function getOtherBase(file: VideoFile): string {
-  const { dir, name } = parse(file.relativePath);
-
-  return join(LIBRARY_FOLDERS.other, ...dir.split(sep).filter(Boolean), name);
-}
-
-function getFreeBase(taken: Set<string>, base: string, extension: string, fileName: string): string {
-  const quality = QUALITY.exec(fileName)?.[1];
-  const variants = [base, ...(quality ? [`${base} - ${quality}p`] : [])];
-
-  for (let number = 2; ; number += 1) {
-    const free = variants.find((variant) => !taken.has(`${variant}${extension}`.toLowerCase()));
-    if (free) {
-      return free;
-    }
-    variants.push(`${base} - ${number}`);
-  }
-}
-
-function toSafeName(name: string): string {
-  return name
-    .replace(/\s*:\s*/g, ' - ')
-    .replace(/[<>"/\\|?*\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .replace(/[. ]+$/, '')
-    .trim();
-}
-
-async function listSubtitles(directory: string): Promise<string[]> {
-  const names = await readdir(directory);
-
-  return names.filter((name) => SUBTITLE_EXTENSIONS.has(extname(name).toLowerCase()));
-}
-
-async function hasEntriesBesidesLibrary(folder: string): Promise<boolean> {
-  const names = await readdir(folder);
-
-  return names.some((name) => name !== LIBRARY_DIR_NAME);
-}
-
-async function isInPlace(source: string, target: string): Promise<boolean> {
-  return isLock(source) ? Bun.file(target).exists() : isSameFile(source, target);
-}
-
-async function isSameFile(left: string, right: string): Promise<boolean> {
-  const [a, b] = await Promise.all(
-    [left, right].map((path) => stat(path, { bigint: true }).catch(() => null)),
-  );
-
-  return Boolean(a && b && a.ino === b.ino && a.dev === b.dev);
-}
-
-async function removeEmptyParents(library: string, directory: string): Promise<void> {
-  let current = directory;
-  while (dirname(current) !== '.' && basename(current) !== '') {
-    const isRemoved = await rmdir(join(library, current)).then(
-      () => true,
-      () => false,
-    );
-    if (!isRemoved) {
-      return;
-    }
-    current = dirname(current);
-  }
-}
-
-async function runParallel<Item>(items: Item[], action: (item: Item) => Promise<void>): Promise<void> {
-  const queue = [...items];
-  await Promise.all(
-    Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, async () => {
-      for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-        await action(item);
-      }
-    }),
-  );
+function toPercent(done: number, total: number): number {
+  return Math.round((done / total) * 100);
 }

@@ -1,7 +1,6 @@
-import { dirname } from 'node:path';
-
 import { callJellyfin, type Session } from '../jellyfin/client.ts';
 import type { Candidate, Decision, TitleMatch } from '../state.ts';
+import { getFilmKey, getSeriesKey } from './keys.ts';
 import type { ParsedVideo } from './parse.ts';
 
 const EMPTY_ID = '00000000-0000-0000-0000-000000000000';
@@ -24,7 +23,7 @@ type SearchResult = {
   SearchProviderName: string | null;
 };
 
-type ScoredCandidate = Candidate & { similarity: number };
+export type ScoredCandidate = Candidate & { similarity: number };
 
 export type Unit = {
   key: string;
@@ -39,10 +38,9 @@ export function groupUnits(videos: ParsedVideo[]): Unit[] {
   const units = new Map<string, Unit>();
 
   for (const video of videos) {
+    const { relativePath } = video.file;
     const isMovie = video.kind === 'movie';
-    const key = isMovie
-      ? `movie:${video.file.relativePath}`
-      : `series:${dirname(video.file.relativePath)}:${video.title.toLowerCase()}`;
+    const key = isMovie ? getFilmKey(video.part?.firstPath ?? relativePath) : getSeriesKey(relativePath, video.title);
     const unit = units.get(key);
 
     if (unit) {
@@ -57,6 +55,10 @@ export function groupUnits(videos: ParsedVideo[]): Unit[] {
         videos: [video],
       });
     }
+  }
+
+  for (const { videos: parts } of units.values()) {
+    parts.sort((a, b) => (a.part?.number ?? 0) - (b.part?.number ?? 0));
   }
 
   return [...units.values()];
@@ -157,7 +159,7 @@ export function getShorterTitles(title: string): string[] {
 }
 
 /** Picks a safe match. For series, takes the first of equal names. */
-function pickMatch(candidates: ScoredCandidate[], title: string, { kind, year }: Unit): ScoredCandidate | null {
+export function pickMatch(candidates: ScoredCandidate[], title: string, { kind, year }: Unit): ScoredCandidate | null {
   if (year === null) {
     const exact = candidates.filter(
       (candidate) => candidate.year !== null && candidate.similarity >= MIN_SIMILARITY_WITHOUT_YEAR,

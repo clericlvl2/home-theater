@@ -1,17 +1,25 @@
-import { chmod, mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 const APP_DIR_NAME = 'home-theater';
-const PRIVATE_FILE_MODE = 0o600;
+const DEFAULT_CONTROL_PORT = 8097;
 
 export const IS_WINDOWS = process.platform === 'win32';
 
-const DATA_DIR = process.env.HOME_THEATER_DATA ?? getDefaultDataDir();
+export const DEFAULT_DATA_DIR = getDefaultDataDir();
+const CUSTOM_DATA_DIR = process.env.HOME_THEATER_DATA;
+const DATA_DIR = resolve(CUSTOM_DATA_DIR ?? DEFAULT_DATA_DIR);
+
+/** With its own data directory, the app writes nothing outside of it. */
+export const IS_ISOLATED = CUSTOM_DATA_DIR !== undefined;
+export const DATA_ID = getDataId(DATA_DIR);
+export const CONTROL_PORT = getNumberSetting('HOME_THEATER_PORT', DEFAULT_CONTROL_PORT);
 
 export const PATHS = {
   data: DATA_DIR,
+  app: join(DATA_DIR, 'app'),
   state: join(DATA_DIR, 'state.json'),
+  log: join(DATA_DIR, 'home-theater.log'),
   downloads: join(DATA_DIR, 'downloads'),
   runtime: join(DATA_DIR, 'runtime'),
   serverData: join(DATA_DIR, 'jellyfin', 'data'),
@@ -35,7 +43,10 @@ export type Details = {
   overview: string;
 };
 
+export type Library = { name: string; path: string };
+
 export type State = {
+  appVersion: string | null;
   folder: string | null;
   language: string;
   country: string;
@@ -46,55 +57,27 @@ export type State = {
   isDirectFolder: boolean;
   acceleration: string | null;
   hasSubtitleAccount: boolean;
+  libraries: Library[];
   decisions: Record<string, Decision>;
   edits: Record<string, Partial<Details>>;
+  /** Dates when the videos of decisions and edits were first missing. */
+  orphans: Record<string, string>;
+  /** TMDb ids that were set on Jellyfin items without links. */
+  applied: Record<string, string>;
   links: Record<string, string>;
+  /** Absolute paths of old links that could not be removed. */
+  staleLinks: string[];
   unreadable: Record<string, string>;
 };
 
-export async function loadState(): Promise<State> {
-  const locale = new Intl.Locale(Intl.DateTimeFormat().resolvedOptions().locale).maximize();
-  const defaults: State = {
-    folder: null,
-    language: locale.language,
-    country: locale.region ?? 'US',
-    port: 8096,
-    serverPid: null,
-    adminPassword: Buffer.from(crypto.getRandomValues(new Uint8Array(12))).toString('base64url'),
-    completedSteps: [],
-    isDirectFolder: false,
-    acceleration: null,
-    hasSubtitleAccount: false,
-    decisions: {},
-    edits: {},
-    links: {},
-    unreadable: {},
-  };
+export function getNumberSetting(name: string, defaultValue: number): number {
+  const value = Number(process.env[name] || defaultValue);
 
-  try {
-    return { ...defaults, ...(JSON.parse(await readFile(PATHS.state, 'utf8')) as Partial<State>) };
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return defaults;
-    }
-    throw error;
-  }
+  return Number.isFinite(value) && value >= 0 ? value : defaultValue;
 }
 
-let pendingSave: Promise<void> = Promise.resolve();
-
-export function saveState(state: State): Promise<void> {
-  pendingSave = pendingSave.catch(() => undefined).then(async () => {
-    const draft = `${PATHS.state}.new`;
-    await mkdir(PATHS.data, { recursive: true });
-    await writeFile(draft, JSON.stringify(state, null, 2), { mode: PRIVATE_FILE_MODE });
-    if (!IS_WINDOWS) {
-      await chmod(draft, PRIVATE_FILE_MODE);
-    }
-    await rename(draft, PATHS.state);
-  });
-
-  return pendingSave;
+export function getDataId(directory: string): string {
+  return Bun.hash(IS_WINDOWS ? directory.toLowerCase() : directory).toString(36);
 }
 
 function getDefaultDataDir(): string {

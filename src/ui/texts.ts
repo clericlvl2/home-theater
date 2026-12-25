@@ -8,6 +8,8 @@ const RU = {
   startHint: 'Запуск: Home Theater в меню приложений',
   busy: {
     installing: 'Скачивание',
+    unpacking: 'Установка сервера',
+    checking: 'Проверка файлов',
     starting: 'Запуск',
     matching: 'Поиск описаний',
     updating: 'Обновление',
@@ -93,6 +95,8 @@ const EN: Texts = {
   startHint: 'To start it again, open Home Theater from the applications menu',
   busy: {
     installing: 'Downloading',
+    unpacking: 'Installing the server',
+    checking: 'Checking files',
     starting: 'Starting',
     matching: 'Finding descriptions',
     updating: 'Updating',

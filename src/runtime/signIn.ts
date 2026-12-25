@@ -1,10 +1,10 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
+import { VIEWER_NAME } from '../jellyfin/client.ts';
 import { RUNTIME } from './manifest.ts';
 
 const WEB_DIR = join(dirname(RUNTIME.server), 'jellyfin-web');
-const VIEWER_NAME = 'home';
 const SESSION_FLAG = 'homeTheaterSignedIn';
 const CHUNK_HASH = '6addd55f3321bb7b4f28';
 const PATCHED_HASH = `${CHUNK_HASH}ht`;

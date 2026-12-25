@@ -576,7 +576,7 @@ const FORMS: Record<string, () => unknown> = {
     save.disabled = true;
     const details = readDetails();
     try {
-      await send('save', { key: video.key, chosen, details });
+      await send('save', { key: video.key, chosen, isMatchRemoved: false, details });
       await openCatalog();
     } catch {
       Object.assign(page, { video: { ...video, details }, formError: 'save' });

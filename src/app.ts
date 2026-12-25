@@ -1,59 +1,92 @@
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { version } from '../package.json';
+import {
+  type CatalogEntry,
+  createUnitFinder,
+  describeUnit,
+  getMatch,
+  getVideoDetails,
+  listEntries,
+  readDetails,
+  toMatchDetails,
+  type VideoDetails,
+} from './catalog.ts';
 import {
   canLinkFiles,
   type FolderError,
   getFolderError,
-  getLocalAddresses,
+  getLocalAddress,
   getSpaceWarning,
   isFilmDatabaseAvailable,
   type SetupWarning,
 } from './checks.ts';
-import { callJellyfin, type Session } from './jellyfin/client.ts';
-import { applyEdits, findItem, getChanges, type LibraryItem, listItems, toDetails, unlockItem } from './jellyfin/details.ts';
-import { removeLibraries, setUpServer } from './jellyfin/setup.ts';
+import { isSamePath } from './files.ts';
+import type { Session } from './jellyfin/client.ts';
+import { applyEdits, getChanges, listItems } from './jellyfin/details.ts';
+import { removeLibraries } from './jellyfin/libraries.ts';
+import { applyMatches } from './jellyfin/matches.ts';
+import { setUpServer } from './jellyfin/setup.ts';
 import { checkSubtitleAccount, enableSubtitles, installSubtitlePlugin } from './jellyfin/subtitles.ts';
-import { LIBRARY_DIR_NAME } from './library/files.ts';
+import { LIBRARY_DIR_NAME, type Skipped } from './library/files.ts';
+import { removeAllLinks } from './library/links.ts';
 import { getShorterTitles, MAX_CANDIDATES, searchCandidates, toTitleMatch, type Unit } from './library/match.ts';
-import { removeAllLinks, syncLibrary } from './library/sync.ts';
-import { installExecutable, platform } from './platform/index.ts';
-import { installRuntime } from './runtime/install.ts';
+import { syncLibrary, type SyncOptions } from './library/sync.ts';
+import { logError } from './log.ts';
+import { INSTALLED_ICON, installExecutable, platform } from './platform/index.ts';
+import { DownloadError, installRuntime, removeOldRuntime } from './runtime/install.ts';
 import { type Server, startServer, stopServer } from './runtime/process.ts';
 import { enableAutoSignIn } from './runtime/signIn.ts';
-import { type Candidate, type Details, saveState, type State, type TitleMatch } from './state.ts';
+import { type Candidate, DATA_ID, type Details, getNumberSetting, IS_ISOLATED, PATHS, type State } from './state.ts';
+import { getLocaleCountry, saveState } from './store.ts';
 
-const SYNC_INTERVAL_MS = 60_000;
+export type { CatalogEntry, VideoDetails, VideoEntry } from './catalog.ts';
+
+const SYNC_INTERVAL_MS = getNumberSetting('HOME_THEATER_SYNC_MS', 60_000);
+const MAX_SYNC_INTERVAL_MS = 10 * 60_000;
+const SCANS_PER_INTERVAL = 20;
 /** Jellyfin needs a few seconds to find a moved video. */
 const QUICK_SYNC_INTERVAL_MS = 5_000;
 const QUICK_SYNCS_AFTER_SAVE = 12;
+const SCANS_PER_QUICK_INTERVAL = 2;
+const MAX_RESTARTS = 3;
+const RESTART_WINDOW_MS = 10 * 60_000;
 const LOCAL_ADDRESS = '127.0.0.1';
-const THUMBNAIL_HEIGHT = 132;
-const COVER_HEIGHT = 600;
+const QUOTED_PATH = /^(["'])(.*)\1$/;
 
-type Phase = 'setup' | 'installing' | 'starting' | 'matching' | 'updating' | 'ready' | 'stopping' | 'failed';
+type Phase =
+  | 'setup'
+  | 'installing'
+  | 'unpacking'
+  | 'starting'
+  | 'checking'
+  | 'matching'
+  | 'updating'
+  | 'ready'
+  | 'stopping'
+  | 'failed';
 type Failure = { reason: 'download' | 'folder' | 'other'; details: string };
 
 export type AppStatus = {
   app: 'home-theater';
   version: string;
+  dataId: string;
   phase: Phase;
   progress: number | null;
   failure: Failure | null;
-  notice: 'folder' | 'empty' | 'database' | null;
+  notice: 'folder' | 'empty' | 'database' | 'sync' | null;
+  skipped: number;
   folder: string | null;
   urls: string[];
   isLocalOnly: boolean;
   hasSubtitleAccount: boolean;
   hasAutostart: boolean;
   canAutostart: boolean;
+  canPickFolder: boolean;
 };
 
 export type ConfigureResult = { error: FolderError | null; warnings: SetupWarning[]; isStarted: boolean };
-
-export type VideoEntry = { key: string; kind: Unit['kind']; title: string; isMatched: boolean };
-export type CatalogEntry = VideoEntry & { imageUrl: string | null };
-export type VideoDetails = CatalogEntry & { tmdbId: string | null; details: Details };
+export type SaveRequest = { key: string; chosen: Candidate | null; isMatchRemoved: boolean; details: Details };
 
 export class App {
   private phase: Phase = 'setup';
@@ -63,82 +96,95 @@ export class App {
   private server: Server | null = null;
   private session: Session | null = null;
   private units: Unit[] = [];
+  private skipped: Skipped[] = [];
+  private scanMs = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
   private executable: string | null = null;
   private hasAutostart = false;
   private quickSyncs = 0;
+  private restarts: number[] = [];
+  private isRestarting = false;
+  private readonly stopController = new AbortController();
 
   constructor(private readonly state: State) {}
 
-  async start(): Promise<void> {
-    this.executable = await installExecutable();
-    if (this.executable) {
-      await platform.installShortcut(this.executable);
-    }
-    this.hasAutostart = await platform.hasAutostart();
+  private get signal(): AbortSignal {
+    return this.stopController.signal;
+  }
 
+  private get isStopRequested(): boolean {
+    return this.signal.aborted;
+  }
+
+  async start(): Promise<void> {
     if (this.state.folder) {
       this.launchInBackground();
+    }
+
+    try {
+      this.executable = await installExecutable();
+      if (this.executable && !IS_ISOLATED) {
+        this.hasAutostart = await platform.hasAutostart();
+        await platform.installShortcut(this.executable, INSTALLED_ICON);
+      }
+    } catch (error) {
+      logError(error);
     }
   }
 
   retry(): void {
-    this.launchInBackground();
+    if (this.state.folder) {
+      this.launchInBackground();
+    } else {
+      this.failure = null;
+      this.setPhase('setup');
+    }
   }
 
-  async configure(folder: string, language: string, isConfirmed: boolean): Promise<ConfigureResult> {
-    const error = await getFolderError(folder);
+  async configure(typedFolder: string, language: string, isConfirmed: boolean): Promise<ConfigureResult> {
+    const typed = typedFolder.trim().replace(QUOTED_PATH, '$2').trim();
+    const error = await getFolderError(typed);
     if (error) {
       return { error, warnings: [], isStarted: false };
     }
 
     const { state } = this;
+    const isSameFolder = state.folder !== null && isSamePath(state.folder, typed);
+    const folder = isSameFolder ? state.folder! : resolve(typed);
     const canLink = await canLinkFiles(folder);
     const spaceWarning = state.folder ? null : await getSpaceWarning();
     const warnings: SetupWarning[] = [
       ...(spaceWarning ? [spaceWarning] : []),
-      ...(canLink || (state.folder === folder && state.isDirectFolder) ? [] : [{ kind: 'single-list' } as const]),
+      ...(canLink || (isSameFolder && state.isDirectFolder) ? [] : [{ kind: 'single-list' } as const]),
     ];
     if (warnings.length > 0 && !isConfirmed) {
       return { error: null, warnings, isStarted: false };
     }
 
-    this.phase = this.server ? 'updating' : 'installing';
     this.launchInBackground(() => this.applyFolder(folder, language, canLink));
 
     return { error: null, warnings: [], isStarted: true };
   }
 
   async getVideos(): Promise<CatalogEntry[]> {
-    const entries = new Map<string, Unit>();
-    for (const unit of this.units) {
-      const decision = this.state.decisions[unit.key];
-      const id = decision?.status === 'matched' ? `${unit.kind}:${decision.match.tmdbId}` : unit.key;
-      if (!entries.has(id) || this.state.edits[unit.key]) {
-        entries.set(id, unit);
-      }
-    }
-
     const items = await listItems(this.getSession()).catch((error: Error) => {
-      console.error(error);
+      logError(error);
 
       return [];
     });
 
-    return [...entries.values()].map((unit) => ({ ...this.describeUnit(unit), imageUrl: this.getImageUrl(unit, items, THUMBNAIL_HEIGHT) }));
+    return listEntries(this.state, this.units, items);
   }
 
   async getDetails(key: string): Promise<VideoDetails> {
     const unit = this.getUnit(key);
-    const items = await listItems(this.getSession());
 
-    return {
-      ...this.describeUnit(unit),
-      imageUrl: this.getImageUrl(unit, items, COVER_HEIGHT),
-      tmdbId: this.getMatch(unit)?.tmdbId ?? null,
-      details: this.readDetails(unit, items),
-    };
+    return getVideoDetails(this.state, unit, await listItems(this.getSession()));
+  }
+
+  getSkipped(): Skipped[] {
+    return this.skipped;
   }
 
   async search(key: string, title: string): Promise<Candidate[]> {
@@ -156,30 +202,27 @@ export class App {
     return [];
   }
 
-  async save(key: string, chosen: Candidate | null, details: Details): Promise<void> {
+  async save({ key, chosen, isMatchRemoved, details }: SaveRequest): Promise<void> {
     await this.enqueue(async () => {
       const { state } = this;
       const unit = this.getUnit(key);
-      const { isMatched } = this.describeUnit(unit);
-      const previous = { decisions: { ...state.decisions }, edits: { ...state.edits } };
+      const { decisions, edits, applied } = state;
+      Object.assign(state, { decisions: { ...decisions }, edits: { ...edits }, applied: { ...applied } });
 
       try {
-        if (chosen) {
-          await this.changeMatch(unit, chosen, details);
+        if (isMatchRemoved) {
+          state.decisions[key] = { status: 'filled', isManual: true };
+          state.edits[key] = details;
+          delete state.applied[key];
+        } else if (chosen) {
+          this.changeMatch(unit, chosen, details);
         } else {
-          const items = isMatched ? await listItems(this.getSession()) : [];
-          const changes = isMatched ? getChanges(this.readDetails(unit, items), details) : details;
-          if (!isMatched) {
-            state.decisions[key] = { status: 'filled', isManual: true };
-          }
-          if (Object.keys(changes).length > 0) {
-            state.edits[key] = { ...state.edits[key], ...changes };
-          }
+          await this.changeDetails(unit, details);
         }
         await this.sync();
-        await saveState(state);
+        await saveState(state, PATHS.state);
       } catch (error) {
-        Object.assign(state, previous);
+        Object.assign(state, { decisions, edits, applied });
         throw error;
       }
 
@@ -190,57 +233,69 @@ export class App {
 
   async connectSubtitles(account: { username: string; password: string }): Promise<{ isConnected: boolean }> {
     return this.enqueue(async () => {
-      if (!this.session) {
-        throw new Error('Server is not running');
-      }
-      if (await installSubtitlePlugin(this.session)) {
+      if (await installSubtitlePlugin(this.getSession())) {
         await this.halt();
-        await this.launch();
+        await this.launch().catch(async (error: Error) => {
+          await this.handleLaunchError(error);
+          throw error;
+        });
       }
-      if (!(await checkSubtitleAccount(this.session, account))) {
+
+      const session = this.getSession();
+      if (!(await checkSubtitleAccount(session, account))) {
         return { isConnected: false };
       }
 
-      await enableSubtitles(this.session, this.state, account);
+      await enableSubtitles(session, this.state, account);
       this.state.hasSubtitleAccount = true;
-      await saveState(this.state);
+      await saveState(this.state, PATHS.state);
 
       return { isConnected: true };
     });
   }
 
   async setAutostart(isEnabled: boolean): Promise<void> {
-    if (this.executable) {
-      await platform.setAutostart(this.executable, isEnabled);
+    if (this.executable && !IS_ISOLATED) {
+      await platform.setAutostart(this.executable, INSTALLED_ICON, isEnabled);
       this.hasAutostart = isEnabled;
     }
   }
 
+  /** Interrupts the current work at once, then stops the server. */
   async stop(): Promise<void> {
-    await this.enqueue(async () => {
-      this.phase = 'stopping';
-      await this.halt();
-    });
+    this.setPhase('stopping');
+    this.stopController.abort();
+    await this.enqueue(() => this.halt());
   }
 
   getStatus(): AppStatus {
     const { state } = this;
-    const addresses = getLocalAddresses();
+    const address = getLocalAddress();
 
     return {
       app: 'home-theater',
       version,
+      dataId: DATA_ID,
       phase: this.phase,
       progress: this.progress,
       failure: this.failure,
       notice: this.notice,
+      skipped: this.skipped.filter(({ reason }) => reason !== 'waiting').length,
       folder: state.folder,
-      urls: (addresses.length > 0 ? addresses : [LOCAL_ADDRESS]).map((address) => `http://${address}:${state.port}`),
-      isLocalOnly: addresses.length === 0,
+      urls: [`http://${address ?? LOCAL_ADDRESS}:${state.port}`],
+      isLocalOnly: address === null,
       hasSubtitleAccount: state.hasSubtitleAccount,
       hasAutostart: this.hasAutostart,
-      canAutostart: this.executable !== null,
+      canAutostart: this.executable !== null && !IS_ISOLATED,
+      canPickFolder: platform.canPickFolder,
     };
+  }
+
+  private setPhase(phase: Phase, progress: number | null = null): void {
+    if (!this.isStopRequested) {
+      this.phase = phase;
+      this.progress = progress;
+    }
   }
 
   private getUnit(key: string): Unit {
@@ -260,93 +315,36 @@ export class App {
     return this.session;
   }
 
-  private getMatch({ key }: Unit): TitleMatch | null {
-    const decision = this.state.decisions[key];
-
-    return decision?.status === 'matched' ? decision.match : null;
-  }
-
-  private async changeMatch(unit: Unit, chosen: Candidate, details: Details): Promise<void> {
+  private changeMatch(unit: Unit, chosen: Candidate, details: Details): void {
     const { state } = this;
-    const oldId = this.getMatch(unit)?.tmdbId;
+    const oldId = getMatch(state, unit)?.tmdbId;
     const versions = this.units.filter(
-      (item) => item === unit || (oldId && item.kind === unit.kind && this.getMatch(item)?.tmdbId === oldId),
+      (item) => item === unit || (oldId && item.kind === unit.kind && getMatch(state, item)?.tmdbId === oldId),
     );
     const changes = getChanges({ ...toMatchDetails(chosen), overview: chosen.overview ?? '' }, details);
 
-    if (state.isDirectFolder) {
-      await this.applyMatch(versions, chosen);
-    }
     for (const { key } of versions) {
       state.decisions[key] = { status: 'matched', match: toTitleMatch(chosen), isManual: true };
       delete state.edits[key];
+      delete state.applied[key];
     }
     if (Object.keys(changes).length > 0) {
       state.edits[unit.key] = changes;
     }
   }
 
-  private describeUnit({ key, kind, title, videos }: Unit): VideoEntry {
-    const decision = this.state.decisions[key];
-    const name = decision?.status === 'matched' ? decision.match.name : kind === 'movie' ? videos[0]!.file.fileName : title;
-
-    return {
-      key,
-      kind,
-      title: this.state.edits[key]?.title ?? name,
-      isMatched: decision?.status === 'matched' || decision?.status === 'filled',
-    };
-  }
-
-  private getImageUrl(unit: Unit, items: LibraryItem[], height: number): string | null {
-    const item = this.findUnitItem(unit, items);
-    const tag = item?.ImageTags?.Primary;
-    if (item && tag) {
-      return `http://${LOCAL_ADDRESS}:${this.state.port}/Items/${item.Id}/Images/Primary?maxHeight=${height}&tag=${tag}`;
+  private async changeDetails(unit: Unit, details: Details): Promise<void> {
+    const { state } = this;
+    const { key } = unit;
+    let changes: Partial<Details> = details;
+    if (describeUnit(state, unit).isMatched) {
+      const item = createUnitFinder(state, await listItems(this.getSession()))(unit);
+      changes = getChanges(readDetails(state, unit, item), details);
+    } else {
+      state.decisions[key] = { status: 'filled', isManual: true };
     }
-
-    return this.getMatch(unit)?.imageUrl ?? null;
-  }
-
-  private readDetails(unit: Unit, items: LibraryItem[]): Details {
-    const match = this.getMatch(unit);
-    const item = match ? this.findUnitItem(unit, items) : null;
-    const details = item ? toDetails(item) : toMatchDetails(match ?? { name: unit.title, year: unit.year });
-
-    return { ...details, ...this.state.edits[unit.key] };
-  }
-
-  private findUnitItem(unit: Unit, items: LibraryItem[]): LibraryItem | null {
-    const { folder, links, isDirectFolder, decisions } = this.state;
-    const source = unit.videos[0]!.file.path;
-    if (isDirectFolder) {
-      return findItem(items, source, false);
-    }
-
-    const path = Object.keys(links).find((link) => links[link] === source);
-    const status = decisions[unit.key]?.status;
-
-    return folder && path
-      ? findItem(items, join(folder, LIBRARY_DIR_NAME, path), status === 'matched' || status === 'filled')
-      : null;
-  }
-
-  /** Sets the film on the item when links cannot carry its TMDb id. */
-  private async applyMatch(units: Unit[], { tmdbId, name, year }: TitleMatch): Promise<void> {
-    const session = this.getSession();
-    const items = await listItems(session);
-    for (const unit of units) {
-      const item = this.findUnitItem(unit, items);
-      if (!item) {
-        throw new Error('Video is not in the Jellyfin library yet');
-      }
-
-      await unlockItem(session, item);
-      await callJellyfin(session, 'POST', `/Items/RemoteSearch/Apply/${item.Id}?replaceAllImages=true`, {
-        Name: name,
-        ProductionYear: year,
-        ProviderIds: { Tmdb: tmdbId },
-      });
+    if (Object.keys(changes).length > 0) {
+      state.edits[key] = { ...state.edits[key], ...changes };
     }
   }
 
@@ -356,9 +354,9 @@ export class App {
       return;
     }
 
-    const items = await listItems(session);
+    const find = createUnitFinder(this.state, await listItems(session));
     for (const unit of edited) {
-      const item = this.findUnitItem(unit, items);
+      const item = find(unit);
       if (item) {
         await applyEdits(session, item, this.state.edits[unit.key]!);
       }
@@ -367,86 +365,125 @@ export class App {
 
   private async applyFolder(folder: string, language: string, canLink: boolean): Promise<void> {
     const { state } = this;
-    const isSameFolder = state.folder === folder;
-    const isChanged = !isSameFolder || state.language !== language || state.isDirectFolder === canLink;
+    const isNewFolder = state.folder !== folder;
 
-    if (isChanged && state.folder) {
+    if (state.folder && (isNewFolder || state.isDirectFolder === canLink)) {
       await removeAllLinks(state, state.folder);
-      if (this.session) {
-        await removeLibraries(state, this.session);
-      } else {
-        state.completedSteps = state.completedSteps.filter((step) => step !== 'libraries');
+      if (state.staleLinks.length > 0) {
+        logError(`Links that could not be removed yet: ${state.staleLinks.length}`);
       }
-      state.decisions = isSameFolder
-        ? Object.fromEntries(Object.entries(state.decisions).filter(([, { isManual }]) => isManual))
-        : {};
-      state.edits = isSameFolder ? state.edits : {};
-      state.unreadable = {};
+      await removeLibraries(state, state.folder, this.session);
+      Object.assign(state, { unreadable: {}, ...(isNewFolder ? { decisions: {}, edits: {}, orphans: {} } : {}) });
+      Object.assign(this, { units: [], skipped: [], notice: null });
     }
 
-    state.folder = folder;
-    state.language = language;
+    if (isNewFolder) {
+      Object.assign(state, { folder, language, country: getLocaleCountry(language) });
+    }
     state.isDirectFolder = !canLink;
-    await saveState(state);
+    await saveState(state, PATHS.state);
   }
 
   private launchInBackground(prepare?: () => Promise<void>): void {
     this.failure = null;
-    if (!this.server) {
-      this.phase = 'installing';
-    }
+    this.setPhase(this.server ? 'updating' : 'starting');
 
     this.enqueue(async () => {
       await prepare?.();
       await this.launch();
-    }).catch(async (error: Error) => {
-      const { folder } = this.state;
-      const reason = this.phase === 'installing' ? 'download' : folder && (await getFolderError(folder)) ? 'folder' : 'other';
-      this.fail(reason, error);
-    });
+    }).catch((error: Error) => this.handleLaunchError(error));
   }
 
-  private fail(reason: Failure['reason'], error: Error): void {
-    console.error(error);
-    this.progress = null;
-    this.failure = { reason, details: error.message };
-    this.phase = 'failed';
-  }
-
-  private async launch(): Promise<void> {
-    const { state } = this;
-    if (!state.folder) {
+  private async handleLaunchError(error: Error): Promise<void> {
+    if (this.isStopRequested || this.isRestarting) {
       return;
     }
 
-    const isUpdate = this.server !== null;
-    if (!this.server) {
-      this.phase = 'installing';
-      await installRuntime((loaded, total) => {
-        this.progress = Math.round((loaded / total) * 100);
-      });
-      this.progress = null;
-      await enableAutoSignIn().catch(console.error);
+    const { folder } = this.state;
+    const isFolderLost = folder !== null && (await getFolderError(folder)) !== null;
+    this.fail(error instanceof DownloadError ? 'download' : isFolderLost ? 'folder' : 'other', error);
+  }
 
-      this.phase = 'starting';
-      const server = await startServer(state);
-      this.server = server;
-      void server.process.exited.then((code) => this.handleExit(server, code));
+  private fail(reason: Failure['reason'], error: Error): void {
+    logError(error);
+    this.failure = { reason, details: error.message };
+    this.setPhase('failed');
+  }
+
+  private async launch(): Promise<void> {
+    const { state, signal } = this;
+    if (!state.folder) {
+      this.setPhase('setup');
+      return;
     }
 
-    this.session = await setUpServer(state, state.folder, this.server.baseUrl);
-    this.phase = isUpdate ? 'updating' : 'matching';
-    await this.sync();
+    signal.throwIfAborted();
+    const server = this.server ?? (await this.startServer());
+    this.session = await setUpServer(state, state.folder, server.baseUrl);
+    try {
+      await this.sync((stage, percent) => this.setPhase(stage, percent));
+    } catch (error) {
+      signal.throwIfAborted();
+      if (this.server !== server) {
+        throw error;
+      }
+      logError(error);
+      this.notice = 'sync';
+    }
+    if (!state.isDirectFolder) {
+      await platform.hideDirectory(join(state.folder, LIBRARY_DIR_NAME)).catch(logError);
+    }
+
     this.failure = null;
-    this.phase = 'ready';
+    this.setPhase('ready');
     this.scheduleSync();
   }
 
+  private async startServer(): Promise<Server> {
+    const { state, signal } = this;
+    await installRuntime(signal, (stage, percent) => this.setPhase(stage, percent));
+    this.setPhase('starting');
+    await enableAutoSignIn().catch(logError);
+
+    const server = await startServer(state, signal);
+    this.server = server;
+    void server.process.exited.then((code) => this.handleExit(server, code));
+    await removeOldRuntime().catch(logError);
+
+    return server;
+  }
+
   private handleExit(server: Server, code: number): void {
-    if (this.server === server && this.phase !== 'stopping') {
+    if (this.server === server && !this.isStopRequested) {
       this.clearServer();
-      this.fail('other', new Error(`Jellyfin stopped with code ${code}`));
+      this.restart(new Error(`Jellyfin stopped with code ${code}`));
     }
+  }
+
+  /** Starts the server again, but gives up if it keeps failing. */
+  private restart(error: Error): void {
+    const now = Date.now();
+    this.restarts = this.restarts.filter((startedAt) => now - startedAt < RESTART_WINDOW_MS);
+    if (this.restarts.length >= MAX_RESTARTS) {
+      this.fail('other', error);
+      return;
+    }
+
+    logError(error);
+    this.restarts.push(now);
+    this.isRestarting = true;
+    this.failure = null;
+    this.setPhase('starting');
+    this.enqueue(async () => {
+      this.isRestarting = false;
+      await this.launch();
+    }).catch(async (failure: Error) => {
+      if (this.server || this.isStopRequested) {
+        await this.handleLaunchError(failure);
+      } else if (!this.isRestarting) {
+        this.restart(failure);
+      }
+    });
   }
 
   private async halt(): Promise<void> {
@@ -466,41 +503,58 @@ export class App {
     this.session = null;
   }
 
-  private async sync(): Promise<void> {
-    const { state, session } = this;
-    if (!state.folder || !session) {
-      throw new Error('Server is not running');
-    }
-    if (await getFolderError(state.folder)) {
+  private async sync(report: SyncOptions['report'] = () => undefined): Promise<void> {
+    const { state, signal } = this;
+    const session = this.getSession();
+    if (!state.folder || (await getFolderError(state.folder))) {
       this.notice = 'folder';
       return;
     }
 
-    const { units, isDatabaseAvailable } = await syncLibrary(state, state.folder, session);
-    this.units = units;
-    this.notice = units.length === 0 ? 'empty' : isDatabaseAvailable ? null : 'database';
+    const knownPaths = this.units.flatMap(({ videos }) => videos.map(({ file }) => file.path));
+    const result = await syncLibrary(state, state.folder, session, { signal, knownPaths, report });
+    this.units = result.units;
+    this.skipped = result.skipped;
+    this.scanMs = result.scanMs;
+    if (state.isDirectFolder) {
+      await applyMatches(session, state, this.units, signal);
+      await saveState(state, PATHS.state);
+    }
     await this.applyAllEdits(session);
+    this.notice = result.isEmpty ? 'empty' : result.isDatabaseAvailable ? null : 'database';
   }
 
   private scheduleSync(): void {
     if (this.timer) {
       clearTimeout(this.timer);
     }
-    const delay = this.quickSyncs > 0 ? QUICK_SYNC_INTERVAL_MS : SYNC_INTERVAL_MS;
+    const { scanMs } = this;
+    const delay =
+      this.quickSyncs > 0
+        ? Math.max(QUICK_SYNC_INTERVAL_MS, scanMs * SCANS_PER_QUICK_INTERVAL)
+        : Math.max(SYNC_INTERVAL_MS, Math.min(scanMs * SCANS_PER_INTERVAL, MAX_SYNC_INTERVAL_MS));
     this.quickSyncs = Math.max(0, this.quickSyncs - 1);
-    this.timer = setTimeout(() => {
-      void this.enqueue(async () => {
-        if (this.session) {
+    this.timer = setTimeout(() => void this.runScheduledSync(), delay);
+  }
+
+  private async runScheduledSync(): Promise<void> {
+    const { server } = this;
+    try {
+      await this.enqueue(async () => {
+        if (this.session && !this.isStopRequested) {
           await this.sync();
         }
-      })
-        .catch(console.error)
-        .then(() => {
-          if (this.server) {
-            this.scheduleSync();
-          }
-        });
-    }, delay);
+      });
+    } catch (error) {
+      if (this.isStopRequested || this.server !== server) {
+        return;
+      }
+      logError(error);
+      this.notice = 'sync';
+    }
+    if (this.server && this.server === server) {
+      this.scheduleSync();
+    }
   }
 
   private enqueue<Result>(action: () => Promise<Result>): Promise<Result> {
@@ -509,8 +563,4 @@ export class App {
 
     return result;
   }
-}
-
-function toMatchDetails({ name, year }: Pick<TitleMatch, 'name' | 'year'>): Details {
-  return { title: name, year, genres: [], tags: [], overview: '' };
 }

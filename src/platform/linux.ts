@@ -4,18 +4,19 @@ import { join } from 'node:path';
 
 import type { Platform } from './index.ts';
 
+const WINDOW_TITLE = 'Home Theater';
 const ENTRY_NAME = 'home-theater.desktop';
 const MENU_FILE = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'applications', ENTRY_NAME);
 const AUTOSTART_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'autostart', ENTRY_NAME);
 
-function getEntry(executable: string, args: string): string {
+function getEntry(executable: string, icon: string, args: string): string {
   return `[Desktop Entry]
 Type=Application
 Name=Home Theater
 Comment=Home media server
 Comment[ru]=Домашний кинотеатр
 Exec="${executable}"${args}
-Icon=video-display
+Icon=${icon}
 Categories=AudioVideo;Video;
 Terminal=false
 `;
@@ -27,20 +28,24 @@ async function writeEntry(file: string, content: string): Promise<void> {
 }
 
 export const linux: Platform = {
+  canPickFolder: Bun.which('zenity') !== null || Bun.which('kdialog') !== null,
   async openBrowser(url) {
     await Bun.$`xdg-open ${url}`.quiet().nothrow();
   },
   async pickFolder() {
-    const result = await Bun.$`zenity --file-selection --directory --title=${'Home Theater'}`.quiet().nothrow();
+    const result = Bun.which('zenity')
+      ? await Bun.$`zenity --file-selection --directory --title=${WINDOW_TITLE}`.quiet().nothrow()
+      : await Bun.$`kdialog --title ${WINDOW_TITLE} --getexistingdirectory ${homedir()}`.quiet().nothrow();
 
     return result.exitCode === 0 ? result.text().trim() : null;
   },
-  async installShortcut(executable) {
-    await writeEntry(MENU_FILE, getEntry(executable, ''));
+  async hideDirectory() {},
+  async installShortcut(executable, icon) {
+    await writeEntry(MENU_FILE, getEntry(executable, icon, ''));
   },
-  async setAutostart(executable, isEnabled) {
+  async setAutostart(executable, icon, isEnabled) {
     if (isEnabled) {
-      await writeEntry(AUTOSTART_FILE, getEntry(executable, ' --no-browser'));
+      await writeEntry(AUTOSTART_FILE, getEntry(executable, icon, ' --no-browser'));
     } else {
       await rm(AUTOSTART_FILE, { force: true });
     }

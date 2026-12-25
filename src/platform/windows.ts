@@ -7,6 +7,7 @@ const SHORTCUT_SCRIPT = `
 $shell = New-Object -ComObject WScript.Shell
 $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Home Theater.lnk'))
 $link.TargetPath = $env:HOME_THEATER_EXECUTABLE
+$link.IconLocation = $env:HOME_THEATER_ICON
 $link.Save()
 `;
 
@@ -34,16 +35,20 @@ async function runPowerShell(script: string, env: Record<string, string> = {}): 
 }
 
 export const windows: Platform = {
+  canPickFolder: true,
   async openBrowser(url) {
     await Bun.$`rundll32 url.dll,FileProtocolHandler ${url}`.quiet().nothrow();
   },
   async pickFolder() {
     return (await runPowerShell(PICK_FOLDER_SCRIPT)).trim() || null;
   },
-  async installShortcut(executable) {
-    await runPowerShell(SHORTCUT_SCRIPT, { HOME_THEATER_EXECUTABLE: executable });
+  async hideDirectory(path) {
+    await Bun.$`attrib +h ${path}`.quiet();
   },
-  async setAutostart(executable, isEnabled) {
+  async installShortcut(executable, icon) {
+    await runPowerShell(SHORTCUT_SCRIPT, { HOME_THEATER_EXECUTABLE: executable, HOME_THEATER_ICON: icon });
+  },
+  async setAutostart(executable, _icon, isEnabled) {
     if (isEnabled) {
       await Bun.$`reg add ${RUN_KEY} /v ${RUN_VALUE} /t REG_SZ /d ${`"${executable}" --no-browser`} /f`.quiet();
     } else {

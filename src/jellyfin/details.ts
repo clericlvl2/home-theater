@@ -1,4 +1,4 @@
-import { dirname, sep } from 'node:path';
+import { dirname } from 'node:path';
 
 import type { Details } from '../state.ts';
 import { callJellyfin, type Session } from './client.ts';
@@ -16,26 +16,50 @@ export type LibraryItem = {
   Overview?: string | null;
   LockedFields?: string[];
   ImageTags?: Record<string, string>;
+  ProviderIds?: Record<string, string> | null;
 };
 
 export async function listItems(session: Session): Promise<LibraryItem[]> {
   const query = new URLSearchParams({
     recursive: 'true',
     includeItemTypes: 'Movie,Series,Video',
-    fields: 'Path,Genres,Tags,Overview,Settings',
+    fields: 'Path,Genres,Tags,Overview,Settings,ProviderIds',
   });
   const { Items } = await callJellyfin<{ Items: LibraryItem[] }>(session, 'GET', `/Items?${query}`);
 
   return Items;
 }
 
-export function findItem(items: LibraryItem[], path: string, hasOwnFolder: boolean): LibraryItem | null {
-  return (
-    items.find((item) => item.Path === path) ??
-    items.find((item) => item.Type === 'Series' && item.Path && path.startsWith(`${item.Path}${sep}`)) ??
-    items.find((item) => hasOwnFolder && item.Type === 'Movie' && item.Path && dirname(item.Path) === dirname(path)) ??
-    null
-  );
+/** Builds maps by path once, because a library may have many videos. */
+export function createItemFinder(items: LibraryItem[]): (path: string, hasOwnFolder: boolean) => LibraryItem | null {
+  const byPath = new Map<string, LibraryItem>();
+  const seriesByPath = new Map<string, LibraryItem>();
+  const filmsByFolder = new Map<string, LibraryItem>();
+  for (const item of items.filter(({ Path }) => Path).toReversed()) {
+    const path = item.Path!;
+    byPath.set(path, item);
+    if (item.Type === 'Series') {
+      seriesByPath.set(path, item);
+    }
+    if (item.Type === 'Movie') {
+      filmsByFolder.set(dirname(path), item);
+    }
+  }
+
+  return (path, hasOwnFolder) => {
+    const exact = byPath.get(path);
+    if (exact) {
+      return exact;
+    }
+    for (let folder = dirname(path); folder !== dirname(folder); folder = dirname(folder)) {
+      const series = seriesByPath.get(folder);
+      if (series) {
+        return series;
+      }
+    }
+
+    return (hasOwnFolder && filmsByFolder.get(dirname(path))) || null;
+  };
 }
 
 export function toDetails(item: LibraryItem): Details {

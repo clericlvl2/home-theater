@@ -1,38 +1,25 @@
-import { resolve } from 'node:path';
-
 import QRCode from 'qrcode';
 
 import { version } from '../package.json';
-import { App } from './app.ts';
-import { listVideoFiles } from './library/files.ts';
-import { parseVideos } from './library/parse.ts';
-import { platform } from './platform/index.ts';
-import { type Candidate, type Details, loadState } from './state.ts';
+import { App, type SaveRequest } from './app.ts';
+import { getErrorCode } from './files.ts';
+import { logError } from './log.ts';
+import { findOtherExecutable, platform } from './platform/index.ts';
+import { CONTROL_PORT, DATA_ID, DEFAULT_DATA_DIR, getDataId, PATHS } from './state.ts';
+import { loadState } from './store.ts';
 import page from './ui/index.html';
 
 const HOST = '127.0.0.1';
-const PORT = 8097;
-const PAGE_URL = `http://${HOST}:${PORT}/`;
+const PAGE_URL = `http://${HOST}:${CONTROL_PORT}/`;
 const BUNDLED_PAGE_PATH = '/page';
-const ALLOWED_ORIGINS = new Set([`http://${HOST}:${PORT}`, `http://localhost:${PORT}`]);
+const ALLOWED_ORIGINS = new Set([`http://${HOST}:${CONTROL_PORT}`, `http://localhost:${CONTROL_PORT}`]);
 const EXIT_DELAY_MS = 500;
-const STOP_TIMEOUT_MS = 30_000;
-const STOP_POLL_MS = 500;
-const USAGE = 'Usage: home-theater [--no-browser] | home-theater parse <folder>';
+const POLL_MS = 500;
+const STOP_RETRY_MS = 5_000;
+const PORT_TIMEOUT_MS = 10_000;
+const NO_BROWSER = '--no-browser';
 
-async function printParsedNames(folder: string): Promise<void> {
-  const videos = parseVideos(await listVideoFiles(resolve(folder)));
-
-  console.table(
-    videos.map((video) => ({
-      file: video.file.fileName.slice(0, 48),
-      kind: video.kind,
-      title: video.title,
-      year: video.year ?? '',
-      episode: video.kind === 'episode' ? `S${video.season}E${video.episode}` : '',
-    })),
-  );
-}
+type RunningApp = { version?: string; dataId?: string };
 
 /** Rejects requests from other sites, because the page changes files. */
 function handle<Body>(action: (body: Body) => Promise<unknown>) {
@@ -65,7 +52,7 @@ function isLocalRequest(request: Request): boolean {
 function serve(app: App, exit: () => Promise<void>) {
   return Bun.serve({
     hostname: HOST,
-    port: PORT,
+    port: CONTROL_PORT,
     development: false,
     idleTimeout: 60,
     routes: {
@@ -85,21 +72,19 @@ function serve(app: App, exit: () => Promise<void>) {
       '/api/pick-folder': { POST: handle(() => platform.pickFolder()) },
       '/api/configure': {
         POST: handle<{ folder: string; language: string; isConfirmed: boolean }>(({ folder, language, isConfirmed }) =>
-          app.configure(folder.trim(), language, isConfirmed),
+          app.configure(folder, language, isConfirmed),
         ),
       },
       '/api/retry': { POST: handle(async () => app.retry()) },
       '/api/videos': async (request) =>
         isLocalRequest(request) ? Response.json(await app.getVideos()) : new Response('Forbidden', { status: 403 }),
+      '/api/skipped': (request) =>
+        isLocalRequest(request) ? Response.json(app.getSkipped()) : new Response('Forbidden', { status: 403 }),
       '/api/details': { POST: handle<{ key: string }>(({ key }) => app.getDetails(key)) },
       '/api/search': {
         POST: handle<{ key: string; title: string }>(({ key, title }) => app.search(key, title)),
       },
-      '/api/save': {
-        POST: handle<{ key: string; chosen: Candidate | null; details: Details }>(({ key, chosen, details }) =>
-          app.save(key, chosen, details),
-        ),
-      },
+      '/api/save': { POST: handle<SaveRequest>((request) => app.save(request)) },
       '/api/subtitles': {
         POST: handle<{ username: string; password: string }>((account) => app.connectSubtitles(account)),
       },
@@ -108,7 +93,7 @@ function serve(app: App, exit: () => Promise<void>) {
       },
       '/api/stop': {
         POST: handle(async () => {
-          await app.stop();
+          await app.stop().catch(logError);
           setTimeout(() => void exit(), EXIT_DELAY_MS);
         }),
       },
@@ -117,10 +102,10 @@ function serve(app: App, exit: () => Promise<void>) {
   });
 }
 
-async function getRunningApp(): Promise<{ version?: string } | null> {
+async function getRunningApp(): Promise<RunningApp | null> {
   return fetch(`${PAGE_URL}api/status`).then(
     async (response) => {
-      const status = (await response.json()) as { app?: string; version?: string };
+      const status = (await response.json()) as RunningApp & { app?: string };
 
       return status.app === 'home-theater' ? status : null;
     },
@@ -128,63 +113,120 @@ async function getRunningApp(): Promise<{ version?: string } | null> {
   );
 }
 
-/** Stops the running app of another version to take its place. */
-async function stopOtherVersion(): Promise<boolean> {
-  const deadline = Date.now() + STOP_TIMEOUT_MS;
-  void fetch(`${PAGE_URL}api/stop`, {
-    method: 'POST',
-    headers: { Origin: `http://${HOST}:${PORT}`, 'Content-Type': 'application/json' },
-    body: '{}',
-  }).catch(() => undefined);
+/** Tells whether the app uses the same data. v0.1.0 reports no id. */
+function isSameInstallation({ dataId = getDataId(DEFAULT_DATA_DIR) }: RunningApp): boolean {
+  return dataId === DATA_ID;
+}
 
-  while (Date.now() < deadline) {
-    await Bun.sleep(STOP_POLL_MS);
-    if (!(await getRunningApp())) {
-      await Bun.sleep(EXIT_DELAY_MS);
-      return true;
+function isOlder(runningVersion: string | undefined): boolean {
+  return runningVersion === undefined || Bun.semver.order(runningVersion, version) < 0;
+}
+
+/** Stops the older app and waits for as long as it answers. */
+async function stopOlderApp(): Promise<void> {
+  let stoppedAt = 0;
+  let isStopPending = false;
+  while (await getRunningApp()) {
+    if (!isStopPending && Date.now() - stoppedAt >= STOP_RETRY_MS) {
+      isStopPending = true;
+      stoppedAt = Date.now();
+      void fetch(`${PAGE_URL}api/stop`, {
+        method: 'POST',
+        headers: { Origin: new URL(PAGE_URL).origin, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+        .catch(() => undefined)
+        .then(() => {
+          isStopPending = false;
+        });
+    }
+    await Bun.sleep(POLL_MS);
+  }
+}
+
+/** Waits for the port: the old app frees it a moment after its answer. */
+async function serveWhenFree(app: App, exit: () => Promise<void>): Promise<void> {
+  const deadline = Date.now() + PORT_TIMEOUT_MS;
+  for (;;) {
+    try {
+      serve(app, exit);
+      return;
+    } catch (error) {
+      if (getErrorCode(error) !== 'EADDRINUSE' || Date.now() >= deadline) {
+        throw error;
+      }
+      await Bun.sleep(POLL_MS);
     }
   }
+}
 
-  return false;
+/** Starts the installed copy if a newer version wrote the state. */
+async function startNewerCopy(stateVersion: string | null, args: string[]): Promise<boolean> {
+  if (stateVersion === null || !isValidVersion(stateVersion) || Bun.semver.order(stateVersion, version) <= 0) {
+    return false;
+  }
+
+  const executable = await findOtherExecutable();
+  if (!executable) {
+    logError(`The state was written by version ${stateVersion}, this is version ${version}`);
+    return false;
+  }
+
+  Bun.spawn([executable, ...args], { detached: true, stdin: 'ignore', stdout: 'ignore', stderr: 'ignore' }).unref();
+
+  return true;
+}
+
+function isValidVersion(text: string): boolean {
+  return Bun.semver.satisfies(text, '*');
 }
 
 async function run(shouldOpenBrowser: boolean): Promise<void> {
-  const running = await getRunningApp();
-  if (running && (running.version === version || !(await stopOtherVersion()))) {
+  const openPage = async () => {
     if (shouldOpenBrowser) {
       await platform.openBrowser(PAGE_URL);
     }
+  };
+
+  const running = await getRunningApp();
+  if (running && !isSameInstallation(running)) {
+    throw new Error(`Port ${CONTROL_PORT} is used by Home Theater with other data`);
+  }
+  if (running) {
+    await openPage();
+    if (!isOlder(running.version)) {
+      return;
+    }
+    await stopOlderApp();
+  }
+
+  const state = await loadState(PATHS.state);
+  if (await startNewerCopy(state.appVersion, shouldOpenBrowser ? [] : [NO_BROWSER])) {
     return;
   }
 
-  const app = new App(await loadState());
+  const app = new App(state);
   let isExiting = false;
   const exit = async () => {
     if (!isExiting) {
       isExiting = true;
-      await app.stop();
+      await app.stop().catch(logError);
       process.exit(0);
     }
   };
 
-  serve(app, exit);
+  await serveWhenFree(app, exit);
   process.on('SIGINT', () => void exit());
   process.on('SIGTERM', () => void exit());
-  await app.start();
+  void app.start();
   console.log(`Home Theater: ${PAGE_URL}`);
 
-  if (shouldOpenBrowser) {
-    await platform.openBrowser(PAGE_URL);
+  if (!running) {
+    await openPage();
   }
 }
 
-const args = process.argv.slice(2);
-
-if (args[0] === 'parse' && args[1]) {
-  await printParsedNames(args[1]);
-} else if (args.length === 0 || args[0] === '--no-browser') {
-  await run(args.length === 0);
-} else {
-  console.error(USAGE);
-  process.exitCode = 1;
-}
+await run(!process.argv.includes(NO_BROWSER)).catch((error: unknown) => {
+  logError(error);
+  process.exit(1);
+});

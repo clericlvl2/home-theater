@@ -1,0 +1,908 @@
+[
+  {
+    "name": "films with a year",
+    "files": [
+      "Metropolis.1927.mkv",
+      "Interstellar.2014.1080p.mkv",
+      "Interstellar.2014.720p.mkv",
+      "Solaris.mkv",
+      "[rutor.info] Матрица (1999) BDRip.avi",
+      "www.site.org - Alien 1979.mkv",
+      "2001 A Space Odyssey 1968.mkv",
+      "Blade.Runner.2049.2017.mkv"
+    ],
+    "units": [
+      {
+        "key": "movie:Metropolis.1927.mkv",
+        "kind": "movie",
+        "title": "Metropolis",
+        "year": 1927,
+        "videos": [
+          {
+            "path": "Metropolis.1927.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Interstellar.2014.1080p.mkv",
+        "kind": "movie",
+        "title": "Interstellar",
+        "year": 2014,
+        "videos": [
+          {
+            "path": "Interstellar.2014.1080p.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Interstellar.2014.720p.mkv",
+        "kind": "movie",
+        "title": "Interstellar",
+        "year": 2014,
+        "videos": [
+          {
+            "path": "Interstellar.2014.720p.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Solaris.mkv",
+        "kind": "movie",
+        "title": "Solaris",
+        "year": null,
+        "videos": [
+          {
+            "path": "Solaris.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:[rutor.info] Матрица (1999) BDRip.avi",
+        "kind": "movie",
+        "title": "Матрица",
+        "year": 1999,
+        "videos": [
+          {
+            "path": "[rutor.info] Матрица (1999) BDRip.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:www.site.org - Alien 1979.mkv",
+        "kind": "movie",
+        "title": "Alien",
+        "year": 1979,
+        "videos": [
+          {
+            "path": "www.site.org - Alien 1979.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:2001 A Space Odyssey 1968.mkv",
+        "kind": "movie",
+        "title": "2001 A Space Odyssey",
+        "year": 1968,
+        "videos": [
+          {
+            "path": "2001 A Space Odyssey 1968.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Blade.Runner.2049.2017.mkv",
+        "kind": "movie",
+        "title": "Blade Runner 2049",
+        "year": 2017,
+        "videos": [
+          {
+            "path": "Blade.Runner.2049.2017.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "season and episode marks",
+    "files": [
+      "Show/Breaking.Bad.S01E01.mkv",
+      "Show/Breaking.Bad.S01E02.mkv",
+      "Friends 1x02.avi",
+      "qzxv S01E01.mkv"
+    ],
+    "units": [
+      {
+        "key": "series:Show:breaking bad",
+        "kind": "series",
+        "title": "Breaking Bad",
+        "year": null,
+        "videos": [
+          {
+            "path": "Show/Breaking.Bad.S01E01.mkv",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Show/Breaking.Bad.S01E02.mkv",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:.:friends",
+        "kind": "series",
+        "title": "Friends",
+        "year": null,
+        "videos": [
+          {
+            "path": "Friends 1x02.avi",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:.:qzxv",
+        "kind": "series",
+        "title": "qzxv",
+        "year": null,
+        "videos": [
+          {
+            "path": "qzxv S01E01.mkv",
+            "season": 1,
+            "episode": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "episodes without a season",
+    "files": [
+      "Sherlock/Шерлок 1 серия.avi",
+      "Sherlock/Шерлок 2 серия.avi",
+      "Anime/Naruto E01.mkv",
+      "Anime/Naruto E02.mkv",
+      "Alone/Pilot Episode 1.mkv"
+    ],
+    "units": [
+      {
+        "key": "series:Sherlock:шерлок",
+        "kind": "series",
+        "title": "Шерлок",
+        "year": null,
+        "videos": [
+          {
+            "path": "Sherlock/Шерлок 1 серия.avi",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Sherlock/Шерлок 2 серия.avi",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:Anime:naruto",
+        "kind": "series",
+        "title": "Naruto",
+        "year": null,
+        "videos": [
+          {
+            "path": "Anime/Naruto E01.mkv",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Anime/Naruto E02.mkv",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "movie:Alone/Pilot Episode 1.mkv",
+        "kind": "movie",
+        "title": "Pilot Episode 1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Alone/Pilot Episode 1.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "season words",
+    "files": [
+      "Кухня/Кухня 1 сезон 1 серия.avi",
+      "Кухня/Кухня 1 сезон 2 серия.avi",
+      "Кухня/Кухня 2 сезон 1 серия.avi",
+      "Кухня/Кухня 2 сезон 2 серия.avi",
+      "Физрук/Физрук. Сезон 1. Серия 1.mkv",
+      "Физрук/Физрук. Сезон 1. Серия 2.mkv",
+      "Lost/Lost Season 2 Episode 3.mkv",
+      "Lost/Lost Season 2 Episode 4.mkv",
+      "One/One Season 1 Episode 1.mkv"
+    ],
+    "units": [
+      {
+        "key": "series:Кухня:кухня 1 сезон",
+        "kind": "series",
+        "title": "Кухня 1 сезон",
+        "year": null,
+        "videos": [
+          {
+            "path": "Кухня/Кухня 1 сезон 1 серия.avi",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Кухня/Кухня 1 сезон 2 серия.avi",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:Кухня:кухня 2 сезон",
+        "kind": "series",
+        "title": "Кухня 2 сезон",
+        "year": null,
+        "videos": [
+          {
+            "path": "Кухня/Кухня 2 сезон 1 серия.avi",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Кухня/Кухня 2 сезон 2 серия.avi",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:Физрук:физрук сезон 1",
+        "kind": "series",
+        "title": "Физрук Сезон 1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Физрук/Физрук. Сезон 1. Серия 1.mkv",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Физрук/Физрук. Сезон 1. Серия 2.mkv",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "series:Lost:lost season 2",
+        "kind": "series",
+        "title": "Lost Season 2",
+        "year": null,
+        "videos": [
+          {
+            "path": "Lost/Lost Season 2 Episode 3.mkv",
+            "season": 1,
+            "episode": 3
+          },
+          {
+            "path": "Lost/Lost Season 2 Episode 4.mkv",
+            "season": 1,
+            "episode": 4
+          }
+        ]
+      },
+      {
+        "key": "movie:One/One Season 1 Episode 1.mkv",
+        "kind": "movie",
+        "title": "One Season 1 Episode 1",
+        "year": null,
+        "videos": [
+          {
+            "path": "One/One Season 1 Episode 1.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "season folders",
+    "files": [
+      "Breaking Bad/Season 1/01. Pilot.mkv",
+      "Breaking Bad/Season 1/02. Cat.mkv",
+      "Breaking Bad/Season 2/BB E01.mkv",
+      "Breaking Bad/Season 2/BB E02.mkv",
+      "Дом/Сезон 3/Серия 1.avi",
+      "Дом/Сезон 3/Серия 2.avi",
+      "Dark/S02/Episode 1.mkv",
+      "Dark/S02/Episode 2.mkv",
+      "Лост/2 сезон/1.avi",
+      "Лост/2 сезон/2.avi",
+      "Season 1/Fargo E01.mkv",
+      "Season 1/Fargo E02.mkv",
+      "Season 1/03.mkv",
+      "Mad Men/Season 1/Mad.Men.S01E01.mkv"
+    ],
+    "units": [
+      {
+        "key": "movie:Breaking Bad/Season 1/01. Pilot.mkv",
+        "kind": "movie",
+        "title": "01 Pilot",
+        "year": null,
+        "videos": [
+          {
+            "path": "Breaking Bad/Season 1/01. Pilot.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Breaking Bad/Season 1/02. Cat.mkv",
+        "kind": "movie",
+        "title": "02 Cat",
+        "year": null,
+        "videos": [
+          {
+            "path": "Breaking Bad/Season 1/02. Cat.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "series:Breaking Bad/Season 2:bb",
+        "kind": "series",
+        "title": "BB",
+        "year": null,
+        "videos": [
+          {
+            "path": "Breaking Bad/Season 2/BB E01.mkv",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Breaking Bad/Season 2/BB E02.mkv",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "movie:Дом/Сезон 3/Серия 1.avi",
+        "kind": "movie",
+        "title": "Серия 1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Дом/Сезон 3/Серия 1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Дом/Сезон 3/Серия 2.avi",
+        "kind": "movie",
+        "title": "Серия 2",
+        "year": null,
+        "videos": [
+          {
+            "path": "Дом/Сезон 3/Серия 2.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Dark/S02/Episode 1.mkv",
+        "kind": "movie",
+        "title": "Episode 1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Dark/S02/Episode 1.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Dark/S02/Episode 2.mkv",
+        "kind": "movie",
+        "title": "Episode 2",
+        "year": null,
+        "videos": [
+          {
+            "path": "Dark/S02/Episode 2.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Лост/2 сезон/1.avi",
+        "kind": "movie",
+        "title": "1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Лост/2 сезон/1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Лост/2 сезон/2.avi",
+        "kind": "movie",
+        "title": "2",
+        "year": null,
+        "videos": [
+          {
+            "path": "Лост/2 сезон/2.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "series:Season 1:fargo",
+        "kind": "series",
+        "title": "Fargo",
+        "year": null,
+        "videos": [
+          {
+            "path": "Season 1/Fargo E01.mkv",
+            "season": 1,
+            "episode": 1
+          },
+          {
+            "path": "Season 1/Fargo E02.mkv",
+            "season": 1,
+            "episode": 2
+          }
+        ]
+      },
+      {
+        "key": "movie:Season 1/03.mkv",
+        "kind": "movie",
+        "title": "03",
+        "year": null,
+        "videos": [
+          {
+            "path": "Season 1/03.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "series:Mad Men/Season 1:mad men",
+        "kind": "series",
+        "title": "Mad Men",
+        "year": null,
+        "videos": [
+          {
+            "path": "Mad Men/Season 1/Mad.Men.S01E01.mkv",
+            "season": 1,
+            "episode": 1
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "films with an episode in the title",
+    "files": [
+      "Star Wars Episode 4 1977.mkv",
+      "Star Wars Episode 5 1980.mkv",
+      "Star Wars Episode 6 (1983).mkv"
+    ],
+    "units": [
+      {
+        "key": "series:.:star wars",
+        "kind": "series",
+        "title": "Star Wars",
+        "year": 1977,
+        "videos": [
+          {
+            "path": "Star Wars Episode 4 1977.mkv",
+            "season": 1,
+            "episode": 4
+          },
+          {
+            "path": "Star Wars Episode 5 1980.mkv",
+            "season": 1,
+            "episode": 5
+          },
+          {
+            "path": "Star Wars Episode 6 (1983).mkv",
+            "season": 1,
+            "episode": 6
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "anime with a group",
+    "files": [
+      "Bebop/[Group] Cowboy Bebop - 01 [1080p].mkv",
+      "Bebop/[Group] Cowboy Bebop - 02 [1080p].mkv",
+      "[Group] Akira - 01.mkv"
+    ],
+    "units": [
+      {
+        "key": "movie:Bebop/[Group] Cowboy Bebop - 01 [1080p].mkv",
+        "kind": "movie",
+        "title": "Cowboy Bebop - 01",
+        "year": null,
+        "videos": [
+          {
+            "path": "Bebop/[Group] Cowboy Bebop - 01 [1080p].mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Bebop/[Group] Cowboy Bebop - 02 [1080p].mkv",
+        "kind": "movie",
+        "title": "Cowboy Bebop - 02",
+        "year": null,
+        "videos": [
+          {
+            "path": "Bebop/[Group] Cowboy Bebop - 02 [1080p].mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:[Group] Akira - 01.mkv",
+        "kind": "movie",
+        "title": "Akira - 01",
+        "year": null,
+        "videos": [
+          {
+            "path": "[Group] Akira - 01.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "parts of a film",
+    "files": [
+      "War/War and Peace 1966 cd1.avi",
+      "War/War and Peace 1966 cd2.avi",
+      "War/War and Peace 1966 cd3.avi",
+      "Stalker/Stalker.1979.DVDRip.Part1.avi",
+      "Stalker/Stalker.1979.DVDRip.Part2.avi",
+      "Идиот cd1.avi",
+      "Идиот cd2.avi",
+      "Dune Part 1 2021.mkv",
+      "Dune Part 2 2024.mkv",
+      "Solo 2018 cd1.avi"
+    ],
+    "units": [
+      {
+        "key": "movie:War/War and Peace 1966 cd1.avi",
+        "kind": "movie",
+        "title": "War and Peace",
+        "year": 1966,
+        "videos": [
+          {
+            "path": "War/War and Peace 1966 cd1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:War/War and Peace 1966 cd2.avi",
+        "kind": "movie",
+        "title": "War and Peace",
+        "year": 1966,
+        "videos": [
+          {
+            "path": "War/War and Peace 1966 cd2.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:War/War and Peace 1966 cd3.avi",
+        "kind": "movie",
+        "title": "War and Peace",
+        "year": 1966,
+        "videos": [
+          {
+            "path": "War/War and Peace 1966 cd3.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Stalker/Stalker.1979.DVDRip.Part1.avi",
+        "kind": "movie",
+        "title": "Stalker",
+        "year": 1979,
+        "videos": [
+          {
+            "path": "Stalker/Stalker.1979.DVDRip.Part1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Stalker/Stalker.1979.DVDRip.Part2.avi",
+        "kind": "movie",
+        "title": "Stalker",
+        "year": 1979,
+        "videos": [
+          {
+            "path": "Stalker/Stalker.1979.DVDRip.Part2.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Идиот cd1.avi",
+        "kind": "movie",
+        "title": "Идиот cd1",
+        "year": null,
+        "videos": [
+          {
+            "path": "Идиот cd1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Идиот cd2.avi",
+        "kind": "movie",
+        "title": "Идиот cd2",
+        "year": null,
+        "videos": [
+          {
+            "path": "Идиот cd2.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Dune Part 1 2021.mkv",
+        "kind": "movie",
+        "title": "Dune Part 1",
+        "year": 2021,
+        "videos": [
+          {
+            "path": "Dune Part 1 2021.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Dune Part 2 2024.mkv",
+        "kind": "movie",
+        "title": "Dune Part 2",
+        "year": 2024,
+        "videos": [
+          {
+            "path": "Dune Part 2 2024.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Solo 2018 cd1.avi",
+        "kind": "movie",
+        "title": "Solo",
+        "year": 2018,
+        "videos": [
+          {
+            "path": "Solo 2018 cd1.avi",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "names from the folder",
+    "files": [
+      "Alien (1979)/video.mkv",
+      "Heat (1995)/1.mkv",
+      "Two (2001)/movie.mkv",
+      "Two (2001)/film.mkv",
+      "1917 (2019)/1917.mkv",
+      "Films/12.(2007).mkv",
+      "video.mkv"
+    ],
+    "units": [
+      {
+        "key": "movie:Alien (1979)/video.mkv",
+        "kind": "movie",
+        "title": "video",
+        "year": 1979,
+        "videos": [
+          {
+            "path": "Alien (1979)/video.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Heat (1995)/1.mkv",
+        "kind": "movie",
+        "title": "1",
+        "year": 1995,
+        "videos": [
+          {
+            "path": "Heat (1995)/1.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Two (2001)/movie.mkv",
+        "kind": "movie",
+        "title": "movie",
+        "year": null,
+        "videos": [
+          {
+            "path": "Two (2001)/movie.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Two (2001)/film.mkv",
+        "kind": "movie",
+        "title": "film",
+        "year": null,
+        "videos": [
+          {
+            "path": "Two (2001)/film.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:1917 (2019)/1917.mkv",
+        "kind": "movie",
+        "title": "1917",
+        "year": 2019,
+        "videos": [
+          {
+            "path": "1917 (2019)/1917.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Films/12.(2007).mkv",
+        "kind": "movie",
+        "title": "12",
+        "year": 2007,
+        "videos": [
+          {
+            "path": "Films/12.(2007).mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:video.mkv",
+        "kind": "movie",
+        "title": "video",
+        "year": null,
+        "videos": [
+          {
+            "path": "video.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "course",
+    "files": [
+      "Course/01. Vvedenie v kurs.mkv",
+      "Course/02. Uslovnye operatory.mkv",
+      "Course/03. Cikly.mkv"
+    ],
+    "units": [
+      {
+        "key": "movie:Course/01. Vvedenie v kurs.mkv",
+        "kind": "movie",
+        "title": "01 Vvedenie v kurs",
+        "year": null,
+        "videos": [
+          {
+            "path": "Course/01. Vvedenie v kurs.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Course/02. Uslovnye operatory.mkv",
+        "kind": "movie",
+        "title": "02 Uslovnye operatory",
+        "year": null,
+        "videos": [
+          {
+            "path": "Course/02. Uslovnye operatory.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      },
+      {
+        "key": "movie:Course/03. Cikly.mkv",
+        "kind": "movie",
+        "title": "03 Cikly",
+        "year": null,
+        "videos": [
+          {
+            "path": "Course/03. Cikly.mkv",
+            "season": null,
+            "episode": null
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -1,119 +1,81 @@
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
-
-import { LIBRARY_DIR_NAME } from '../library/files.ts';
-import { saveState, type State } from '../state.ts';
+import { logError } from '../log.ts';
+import { CONTROL_PORT, PATHS, type State } from '../state.ts';
+import { saveState } from '../store.ts';
 import { detectAcceleration } from './acceleration.ts';
-import { callJellyfin, type Session, signIn } from './client.ts';
-import { enableSubtitleDownloads } from './subtitles.ts';
+import { ADMIN_NAME, signInAsAdmin, setUpViewer } from './accounts.ts';
+import { callJellyfin, JellyfinError, type Session } from './client.ts';
+import { addLibraries, findOwnLibraries } from './libraries.ts';
 
 const SERVER_NAME = 'Home Theater';
-const ADMIN_NAME = 'admin';
-const VIEWER_NAME = 'home';
-
-export const LIBRARY_FOLDERS = { movies: 'Movies', shows: 'Shows', other: 'Other' } as const;
-
-const LIBRARY_NAMES: Record<string, Record<keyof typeof LIBRARY_FOLDERS, string>> = {
-  ru: { movies: 'Фильмы', shows: 'Сериалы', other: 'Прочее' },
-};
-const DEFAULT_LIBRARY_NAMES = { movies: 'Movies', shows: 'Shows', other: 'Other' };
-const COLLECTION_TYPES = { movies: 'movies', shows: 'tvshows', other: 'homevideos' } as const;
+const FORBIDDEN = 403;
+const CONTROL_ORIGIN = `http://127.0.0.1:${CONTROL_PORT}`;
 
 export async function setUpServer(state: State, folder: string, baseUrl: string): Promise<Session> {
   const guest: Session = { baseUrl, token: null };
+  const { StartupWizardCompleted } = await callJellyfin<{ StartupWizardCompleted: boolean }>(
+    guest,
+    'GET',
+    '/System/Info/Public',
+  );
+  if (!StartupWizardCompleted) {
+    state.completedSteps = [];
+    state.libraries = [];
+    await completeWizard(state, guest);
+  }
 
-  await runStep(state, 'wizard', async () => {
-    await callJellyfin(guest, 'POST', '/Startup/Configuration', {
-      ServerName: SERVER_NAME,
-      UICulture: state.language,
-      MetadataCountryCode: state.country,
-      PreferredMetadataLanguage: state.language,
-    });
-    await callJellyfin<unknown>(guest, 'GET', '/Startup/User');
-    await callJellyfin(guest, 'POST', '/Startup/User', { Name: ADMIN_NAME, Password: state.adminPassword });
-    await callJellyfin(guest, 'POST', '/Startup/RemoteAccess', { EnableRemoteAccess: false });
-    await callJellyfin(guest, 'POST', '/Startup/Complete');
-  });
+  const session = await signInAsAdmin(state, baseUrl);
+  await setUpViewer(session).catch(logError);
+  await updateAcceleration(state, session).catch(logError);
+  await limitOrigins(session).catch(logError);
 
-  const session = await signIn(baseUrl, ADMIN_NAME, state.adminPassword);
-
-  await runStep(state, 'viewer', async () => {
-    const user = await callJellyfin<{ Id: string; Policy: Record<string, unknown> }>(session, 'POST', '/Users/New', {
-      Name: VIEWER_NAME,
-    });
-    await callJellyfin(session, 'POST', `/Users/${user.Id}/Policy`, { ...user.Policy, IsHidden: false });
-  });
-
-  await runStep(state, 'acceleration', async () => {
-    state.acceleration = await detectAcceleration();
-    const encoding = await callJellyfin<Record<string, unknown>>(session, 'GET', '/System/Configuration/encoding');
-    await callJellyfin(session, 'POST', '/System/Configuration/encoding', {
-      ...encoding,
-      HardwareAccelerationType: state.acceleration,
-    });
-  });
-
-  await runStep(state, 'libraries', () => addLibraries(state, folder, session));
+  await findOwnLibraries(state, folder, session);
+  if (!state.completedSteps.includes('libraries')) {
+    await addLibraries(state, folder, session);
+    state.completedSteps.push('libraries');
+  }
+  await saveState(state, PATHS.state);
 
   return session;
 }
 
-export async function removeLibraries(state: State, session: Session): Promise<void> {
-  const libraries = await callJellyfin<{ Name: string }[]>(session, 'GET', '/Library/VirtualFolders');
-  for (const { Name } of libraries) {
-    await callJellyfin(session, 'DELETE', `/Library/VirtualFolders?${new URLSearchParams({ name: Name })}`);
-  }
-  state.completedSteps = state.completedSteps.filter((step) => step !== 'libraries');
+async function completeWizard(state: State, guest: Session): Promise<void> {
+  await callJellyfin(guest, 'POST', '/Startup/Configuration', {
+    ServerName: SERVER_NAME,
+    UICulture: state.language,
+    MetadataCountryCode: state.country,
+    PreferredMetadataLanguage: state.language,
+  });
+  await callJellyfin<unknown>(guest, 'GET', '/Startup/User');
+  await callJellyfin(guest, 'POST', '/Startup/User', { Name: ADMIN_NAME, Password: state.adminPassword }).catch(
+    (error: unknown) => {
+      const hasPassword = error instanceof JellyfinError && error.status === FORBIDDEN;
+      if (!hasPassword) {
+        throw error;
+      }
+    },
+  );
+  await callJellyfin(guest, 'POST', '/Startup/RemoteAccess', { EnableRemoteAccess: false });
+  await callJellyfin(guest, 'POST', '/Startup/Complete');
 }
 
-async function addLibraries(state: State, folder: string, session: Session): Promise<void> {
-  const existing = await callJellyfin<{ Name: string }[]>(session, 'GET', '/Library/VirtualFolders');
-  const names = LIBRARY_NAMES[state.language] ?? DEFAULT_LIBRARY_NAMES;
-  const libraries = state.isDirectFolder
-    ? [{ name: names.movies, type: 'mixed', path: folder }]
-    : (Object.keys(LIBRARY_FOLDERS) as (keyof typeof LIBRARY_FOLDERS)[]).map((key) => ({
-        name: names[key],
-        type: COLLECTION_TYPES[key],
-        path: join(folder, LIBRARY_DIR_NAME, LIBRARY_FOLDERS[key]),
-      }));
-
-  for (const library of libraries) {
-    if (existing.some(({ Name }) => Name === library.name)) {
-      continue;
-    }
-    await mkdir(library.path, { recursive: true });
-
-    const query = new URLSearchParams({
-      name: library.name,
-      collectionType: library.type,
-      refreshLibrary: String(state.isDirectFolder),
-    });
-    await callJellyfin(session, 'POST', `/Library/VirtualFolders?${query}`, {
-      LibraryOptions: {
-        Enabled: true,
-        EnableRealtimeMonitor: true,
-        EnableInternetProviders: true,
-        PathInfos: [{ Path: library.path }],
-        PreferredMetadataLanguage: state.language,
-        MetadataCountryCode: state.country,
-        SubtitleDownloadLanguages: [],
-        SkipSubtitlesIfEmbeddedSubtitlesPresent: true,
-        TypeOptions: [],
-      },
+/** Checks the encoder at each start: the graphics card may change. */
+async function updateAcceleration(state: State, session: Session): Promise<void> {
+  const acceleration = await detectAcceleration();
+  const encoding = await callJellyfin<Record<string, unknown>>(session, 'GET', '/System/Configuration/encoding');
+  if (encoding.HardwareAccelerationType !== acceleration) {
+    await callJellyfin(session, 'POST', '/System/Configuration/encoding', {
+      ...encoding,
+      HardwareAccelerationType: acceleration,
     });
   }
-
-  if (state.hasSubtitleAccount) {
-    await enableSubtitleDownloads(session, state.language);
-  }
+  state.acceleration = acceleration;
 }
 
-async function runStep(state: State, name: string, action: () => Promise<void>): Promise<void> {
-  if (state.completedSteps.includes(name)) {
-    return;
+/** Sets one origin, because an empty list allows every site. */
+async function limitOrigins(session: Session): Promise<void> {
+  const configuration = await callJellyfin<{ CorsHosts?: string[] }>(session, 'GET', '/System/Configuration');
+  const { CorsHosts: hosts = [] } = configuration;
+  if (hosts.length !== 1 || hosts[0] !== CONTROL_ORIGIN) {
+    await callJellyfin(session, 'POST', '/System/Configuration', { ...configuration, CorsHosts: [CONTROL_ORIGIN] });
   }
-
-  await action();
-  state.completedSteps.push(name);
-  await saveState(state);
 }
