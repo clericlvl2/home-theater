@@ -12,7 +12,9 @@ The release workflow runs both.
 ## Comments
 
 - One line, 76 characters or less, including the comment marks.
-- States a reason that the code does not show. Does not describe what the code does.
+- Above a function, starts with a verb: "Copies the app, because the downloaded file may be deleted."
+- Uses plain words and full sentences.
+- Is written only if the code does not show the reason or a limitation.
 - Anything longer is documentation and belongs in this file.
 
 ## Automatic sign-in

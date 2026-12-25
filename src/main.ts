@@ -31,7 +31,7 @@ async function printParsedNames(folder: string): Promise<void> {
   );
 }
 
-/** The page changes local files, so other sites must not reach it. */
+/** Rejects requests from other sites, because the page changes files. */
 function handle<Body>(action: (body: Body) => Promise<unknown>) {
   return async (request: Request): Promise<Response> => {
     if (!ALLOWED_ORIGINS.has(request.headers.get('origin') ?? '')) {
@@ -46,7 +46,7 @@ function handle<Body>(action: (body: Body) => Promise<unknown>) {
   };
 }
 
-/** A cached page asks for scripts of an old version and stays blank. */
+/** Serves the page without cache: an old copy would stay blank. */
 async function servePage(): Promise<Response> {
   const bundled = await fetch(new URL(BUNDLED_PAGE_PATH, PAGE_URL));
 

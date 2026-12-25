@@ -8,7 +8,7 @@ const SUBSYSTEM_OFFSET = 0x5c;
 const SUBSYSTEM_GUI = 2;
 const SUBSYSTEM_CONSOLE = 3;
 
-/** Bun hides the console window only when it runs on Windows. */
+/** Hides the console window. Bun can do this only on Windows. */
 async function hideConsole(path: string): Promise<void> {
   const file = await open(path, 'r+');
   try {

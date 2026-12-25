@@ -11,7 +11,7 @@ type Plugin = { Id: string };
 type Library = { ItemId: string; LibraryOptions: Record<string, unknown> };
 type Culture = { TwoLetterISOLanguageName: string; ThreeLetterISOLanguageName: string };
 
-/** Jellyfin loads the plugin after a restart. */
+/** Installs the plugin. Jellyfin loads it after a restart. */
 export async function installSubtitlePlugin(session: Session): Promise<boolean> {
   if (await hasPlugin(session)) {
     return false;

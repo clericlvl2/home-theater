@@ -361,7 +361,7 @@ function renderPage(): string {
   }
 }
 
-/** Equal content is skipped, so polling does not reset the fields. */
+/** Updates the page only if it changed, to keep the typed text. */
 function render(focus?: string): void {
   const html = renderPage();
   if (html !== shown) {
@@ -633,7 +633,7 @@ main.addEventListener('submit', (event) => {
   void FORMS[(event.target as HTMLFormElement).dataset.form!]?.();
 });
 
-/** Keeps polling from redrawing a field while the user types. */
+/** Saves the typed text, so that polling does not erase it. */
 main.addEventListener('input', (event) => {
   const { id, value } = event.target as HTMLInputElement;
   if (id === 'query') {
@@ -652,7 +652,7 @@ main.addEventListener('input', (event) => {
   }
 });
 
-/** Image errors do not bubble, hence the capture. */
+/** Replaces broken images. Image errors do not bubble. */
 main.addEventListener(
   'error',
   (event) => {

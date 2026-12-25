@@ -54,7 +54,7 @@ export function getChanges(current: Details, next: Partial<Details>): Partial<De
   );
 }
 
-/** Locked fields survive a library scan. */
+/** Saves the edits and locks the fields against library scans. */
 export async function applyEdits(session: Session, item: LibraryItem, edits: Partial<Details>): Promise<void> {
   const locks = Object.entries(LOCKABLE_FIELDS)
     .filter(([field]) => field in edits)

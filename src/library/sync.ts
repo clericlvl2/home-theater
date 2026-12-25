@@ -44,7 +44,7 @@ export async function syncLibrary(state: State, folder: string, session: Session
   return { units, isDatabaseAvailable };
 }
 
-/** An empty result is saved only when TMDb answers. */
+/** Matches new videos. Saves an empty result only if TMDb answers. */
 async function matchNewUnits(state: State, units: Unit[], session: Session): Promise<boolean> {
   const newUnits = units.filter((unit) => !state.decisions[unit.key]);
   if (newUnits.length === 0) {
@@ -78,7 +78,7 @@ async function matchNewUnits(state: State, units: Unit[], session: Session): Pro
   return isAvailable && !hasFailure;
 }
 
-/** Without an NFO file Jellyfin searches for a filled-in title itself. */
+/** Plans the links. Adds NFO files to stop Jellyfin's own search. */
 export async function planLinks(units: Unit[], decisions: Record<string, Decision>): Promise<Map<string, string>> {
   const planned = new Map<string, string>();
   const taken = new Set<string>();
@@ -237,7 +237,7 @@ function getEpisodePath(name: string, season: number | null, episode: number | n
   return [`Season ${seasonNumber}`, `${name} S${seasonNumber}E${episodeNumber}`];
 }
 
-/** The name ignores the title, so edits keep the path. */
+/** Builds a name from the file name, so that edits keep the path. */
 function getFilledName({ key, title }: Unit): string {
   return `${toSafeName(title)} ${Bun.hash(key).toString(36).slice(0, 8)}`;
 }

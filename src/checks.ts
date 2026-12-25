@@ -63,7 +63,7 @@ export async function getSpaceWarning(): Promise<SetupWarning | null> {
   return freeGb < MIN_FREE_GB ? { kind: 'space', freeGb, neededGb: MIN_FREE_GB } : null;
 }
 
-/** Jellyfin returns no results, not an error, when TMDb is down. */
+/** Checks TMDb directly, because Jellyfin hides its errors. */
 export async function isFilmDatabaseAvailable(): Promise<boolean> {
   return fetch(TMDB_URL, { signal: AbortSignal.timeout(TMDB_TIMEOUT_MS) }).then(
     (response) => response.ok || response.status === UNAUTHORIZED,

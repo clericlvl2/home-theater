@@ -23,7 +23,7 @@ import { enableAutoSignIn } from './runtime/signIn.ts';
 import { type Candidate, type Details, saveState, type State, type TitleMatch } from './state.ts';
 
 const SYNC_INTERVAL_MS = 60_000;
-/** Jellyfin scans new links in the background, so edits apply later. */
+/** Jellyfin needs a few seconds to find a moved video. */
 const QUICK_SYNC_INTERVAL_MS = 5_000;
 const QUICK_SYNCS_AFTER_SAVE = 12;
 const LOCAL_ADDRESS = '127.0.0.1';
@@ -330,7 +330,7 @@ export class App {
       : null;
   }
 
-  /** Without links a file name cannot carry the TMDb id. */
+  /** Sets the film on the item when links cannot carry its TMDb id. */
   private async applyMatch(units: Unit[], { tmdbId, name, year }: TitleMatch): Promise<void> {
     const session = this.getSession();
     const items = await listItems(session);

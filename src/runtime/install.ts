@@ -36,7 +36,7 @@ export async function installRuntime(reportProgress: ReportProgress): Promise<vo
   }
 }
 
-/** Jellyfin's .NET runtime needs the system libraries, not these. */
+/** Sets the library path for ffmpeg only: it would break Jellyfin. */
 async function writeWrappers(): Promise<void> {
   const { directory, tools, toolsDirectory, libraries } = LINUX_WRAPPERS;
   await mkdir(directory, { recursive: true });

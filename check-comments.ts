@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 const MAX_LENGTH = 76;
 const COMMENT_START = /^(?:\/\*|\/\/)/;
 const TRAILING_COMMENT = /\s\/\/\s/;
+const VERB_FIRST = /^(?:\/\*\*?|\/\/) [A-Z][a-z]+s /;
+const FUNCTION_START = /^(?:export )?(?:private )?(?:async )?(?:function\b|\w+\(.*\{$)/;
 
 const problems: string[] = [];
 
@@ -16,13 +18,14 @@ for (const path of paths) {
     const isValid = isComment
       ? text.length <= MAX_LENGTH && (text.startsWith('//') || text.endsWith('*/'))
       : !TRAILING_COMMENT.test(text);
-    if (!isValid) {
+    const isFunctionComment = isComment && FUNCTION_START.test(lines[index + 1]?.trim() ?? '');
+    if (!isValid || (isFunctionComment && !VERB_FIRST.test(text))) {
       problems.push(`${path}:${index + 1}`);
     }
   });
 }
 
 if (problems.length > 0) {
-  console.error(`Comments must be one line of ${MAX_LENGTH} characters or less:\n${problems.join('\n')}`);
+  console.error(`Comments must be one line of ${MAX_LENGTH} characters or less and start with a verb above a function:\n${problems.join('\n')}`);
   process.exitCode = 1;
 }
