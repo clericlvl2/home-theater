@@ -1,4 +1,4 @@
-import { chmod, copyFile, mkdir, realpath, stat, utimes, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, realpath, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 
 import iconFile from '../assets/icon.ico' with { type: 'file' };
@@ -7,6 +7,7 @@ import { exists, isSamePath, renameWithRetry } from '../files.ts';
 import { logError } from '../log.ts';
 import { IS_WINDOWS, PATHS } from '../state.ts';
 import { linux } from './linux.ts';
+import { IS_PACKAGED, PACKAGE } from './package.ts';
 import { windows } from './windows.ts';
 
 export type Platform = {
@@ -15,6 +16,7 @@ export type Platform = {
   pickFolder: () => Promise<string | null>;
   hideDirectory: (path: string) => Promise<void>;
   installShortcut: (executable: string, icon: string) => Promise<void>;
+  removeShortcut: () => Promise<void>;
   setAutostart: (executable: string, icon: string, isEnabled: boolean) => Promise<void>;
   hasAutostart: () => Promise<boolean>;
 };
@@ -22,7 +24,7 @@ export type Platform = {
 export const platform = IS_WINDOWS ? windows : linux;
 
 const INSTALLED_EXECUTABLE = join(PATHS.app, IS_WINDOWS ? 'home-theater.exe' : 'home-theater');
-export const INSTALLED_ICON = join(PATHS.app, IS_WINDOWS ? 'home-theater.ico' : 'home-theater.png');
+const INSTALLED_ICON = join(PATHS.app, IS_WINDOWS ? 'home-theater.ico' : 'home-theater.png');
 const EXECUTABLE_MODE = 0o755;
 const TIME_PRECISION_MS = 2_000;
 const IS_COMPILED = !/^bun(?:\.exe)?$/i.test(basename(process.execPath));
@@ -33,6 +35,11 @@ export type Installation = { executable: string | null; isCurrent: boolean };
 export async function installExecutable(timeoutMs?: number): Promise<Installation> {
   if (!IS_COMPILED) {
     return { executable: null, isCurrent: true };
+  }
+  if (IS_PACKAGED) {
+    await removeCopy();
+
+    return { executable: PACKAGE.executable, isCurrent: true };
   }
 
   let isCurrent = true;
@@ -48,6 +55,30 @@ export async function installExecutable(timeoutMs?: number): Promise<Installatio
   }
 
   return { executable: (await exists(INSTALLED_EXECUTABLE)) ? INSTALLED_EXECUTABLE : null, isCurrent };
+}
+
+/** Adds the app to the menu. The package has its own menu entry. */
+export async function installShortcut(executable: string): Promise<void> {
+  if (!IS_PACKAGED) {
+    await platform.installShortcut(executable, INSTALLED_ICON);
+    return;
+  }
+
+  await platform.removeShortcut();
+  if (await platform.hasAutostart()) {
+    await setAutostart(executable, true);
+  }
+}
+
+export function setAutostart(executable: string, isEnabled: boolean): Promise<void> {
+  return platform.setAutostart(executable, IS_PACKAGED ? PACKAGE.name : INSTALLED_ICON, isEnabled);
+}
+
+/** Removes the copy of the plain executable: the package replaces it. */
+async function removeCopy(): Promise<void> {
+  for (const file of [INSTALLED_EXECUTABLE, `${INSTALLED_EXECUTABLE}.new`, INSTALLED_ICON]) {
+    await rm(file, { force: true }).catch(logError);
+  }
 }
 
 /** Finds an installed copy other than the running file. */

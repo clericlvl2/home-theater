@@ -33,7 +33,7 @@ import { leaveFolder } from './library/folder.ts';
 import { getShorterTitles, MAX_CANDIDATES, searchCandidates, toTitleMatch, type Unit } from './library/match.ts';
 import { syncLibrary, type SyncOptions } from './library/sync.ts';
 import { logError } from './log.ts';
-import { INSTALLED_ICON, installExecutable, platform } from './platform/index.ts';
+import { installExecutable, installShortcut, platform, setAutostart } from './platform/index.ts';
 import { DownloadError, installRuntime, isRuntimeInstalled, removeOldRuntime, type ReportProgress } from './runtime/install.ts';
 import { type Server, startServer, stopServer } from './runtime/process.ts';
 import { enableAutoSignIn } from './runtime/signIn.ts';
@@ -137,7 +137,7 @@ export class App {
       this.isInstalled = isCurrent;
       if (this.executable && !IS_ISOLATED) {
         this.hasAutostart = await platform.hasAutostart();
-        await platform.installShortcut(this.executable, INSTALLED_ICON);
+        await installShortcut(this.executable);
       }
     } catch (error) {
       logError(error);
@@ -267,7 +267,7 @@ export class App {
 
   async setAutostart(isEnabled: boolean): Promise<void> {
     if (this.executable && !IS_ISOLATED) {
-      await platform.setAutostart(this.executable, INSTALLED_ICON, isEnabled);
+      await setAutostart(this.executable, isEnabled);
       this.hasAutostart = isEnabled;
     }
   }

@@ -60,6 +60,7 @@ export const windows: Platform = {
   async installShortcut(executable, icon) {
     await runPowerShell(SHORTCUT_SCRIPT, { HOME_THEATER_EXECUTABLE: executable, HOME_THEATER_ICON: icon });
   },
+  async removeShortcut() {},
   async setAutostart(executable, _icon, isEnabled) {
     if (isEnabled) {
       const command = `"${executable}" --no-browser`;

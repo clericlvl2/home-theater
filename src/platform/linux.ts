@@ -9,12 +9,13 @@ const ENTRY_NAME = 'home-theater.desktop';
 const MENU_FILE = join(process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'), 'applications', ENTRY_NAME);
 const AUTOSTART_FILE = join(process.env.XDG_CONFIG_HOME ?? join(homedir(), '.config'), 'autostart', ENTRY_NAME);
 
-function getEntry(executable: string, icon: string, args: string): string {
+export function getEntry(executable: string, icon: string, args: string): string {
   return `[Desktop Entry]
 Type=Application
 Name=Home Theater
 Comment=Home media server
 Comment[ru]=Домашний кинотеатр
+TryExec=${executable}
 Exec="${executable}"${args}
 Icon=${icon}
 Categories=AudioVideo;Video;
@@ -42,6 +43,9 @@ export const linux: Platform = {
   async hideDirectory() {},
   async installShortcut(executable, icon) {
     await writeEntry(MENU_FILE, getEntry(executable, icon, ''));
+  },
+  async removeShortcut() {
+    await rm(MENU_FILE, { force: true });
   },
   async setAutostart(executable, icon, isEnabled) {
     if (isEnabled) {

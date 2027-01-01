@@ -53,10 +53,14 @@ jobs:
       - run: bun test
       - run: bun run build
       - run: bun run smoke
+      - if: runner.os == 'Linux'
+        run: |
+          bun run build-deb
+          bun run check-deb
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.file }}
-          path: dist/${{ matrix.file }}
+          path: dist/home-theater-*
           if-no-files-found: error
           retention-days: 1
 
@@ -78,9 +82,9 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - run: sha256sum home-theater-linux-x64 home-theater-windows-x64.exe > SHA256SUMS
+      - run: sha256sum home-theater-linux-x64 home-theater-linux-x64.deb home-theater-windows-x64.exe > SHA256SUMS
         working-directory: dist
-      - run: gh release create "$GITHUB_REF_NAME" dist/home-theater-linux-x64 dist/home-theater-windows-x64.exe dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag --prerelease
+      - run: gh release create "$GITHUB_REF_NAME" dist/home-theater-linux-x64 dist/home-theater-linux-x64.deb dist/home-theater-windows-x64.exe dist/SHA256SUMS --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag --prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

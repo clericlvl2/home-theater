@@ -26,3 +26,7 @@ jobs:
       - run: bun test
       - run: bun run build
       - run: bun run smoke
+      - if: runner.os == 'Linux'
+        run: |
+          bun run build-deb
+          bun run check-deb

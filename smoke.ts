@@ -21,7 +21,7 @@ const VIDEO_OPTIONS = ['-f', 'lavfi', '-i', 'testsrc=duration=2:size=320x240:rat
 
 type RunningApp = { process: Bun.Subprocess; phases: Set<string> };
 
-const executable = resolve(OUTPUT_FILE);
+const executable = resolve(process.argv[2] ?? OUTPUT_FILE);
 const root = await realpath(await mkdtemp(join(tmpdir(), 'home-theater-smoke-')));
 const data = join(root, 'data');
 const media = join(root, 'Фильмы и видео');

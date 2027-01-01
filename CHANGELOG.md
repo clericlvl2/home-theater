@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- Added: installation package for Ubuntu and Debian.
+
 ## 0.1.1
 
 - Changed: control page layout.

@@ -8,10 +8,12 @@ bun run check-comments
 bun test
 bun run build
 bun run smoke
+bun run build-deb
+bun run check-deb # installs and removes the package with sudo
 ```
 
 - `check.yml` runs on pull requests, on Linux and Windows: release notes, type check, tests, build and
-  smoke test.
+  smoke test. On Linux, the package is installed, tested and removed too.
 - `release.yml` runs on `v*` tags. It checks the tag, runs the type check, the tests, the build and the smoke
   test on both systems, and publishes the files that were tested.
 - `check-comments` is not part of any workflow and is run by hand.
@@ -35,8 +37,8 @@ the version in `package.json`; without this section `check.yml` and `release.yml
 
 Tests are next to the source files, `*.test.ts`. `src/testSetup.ts` gives them a temporary data folder.
 
-`smoke.ts` runs the executable from `dist/` through setup, download, adding and deleting a video, a restart, a
-damaged `state.json` and a stop.
+`smoke.ts` runs the executable from `dist/`, or the one given as an argument, through setup, download,
+adding and deleting a video, a restart, a damaged `state.json` and a stop.
 
 - It downloads about 200 MB and needs two free ports from 8231 to 8240.
 - Its data and media are in a new temporary folder. The path is printed at the start. The folder takes about
@@ -62,6 +64,17 @@ leave port 8096 free.
 - The downloaded archives are kept until the first successful start, which is recorded in `runtime/started.txt`.
   If Jellyfin does not start before that, everything is unpacked again, once per run of the app.
 - "Turn off" waits 10 seconds for the current work, then stops the server.
+
+## Linux package
+
+`build-deb.ts` packs the executable from `dist/`. `src/platform/package.ts` has the paths of the package.
+
+- An executable at `/usr/lib/home-theater/home-theater` is packaged. It does not copy itself to the data folder and
+  does not write a menu entry. At the start it removes the copy and the menu entry of the plain executable.
+- The menu entry of the package has another name than the one in the home directory. With the same name, the entry in
+  the home directory would hide it and start the old copy.
+- The package has no maintainer scripts. A running app continues after an update or a removal; the next start from the
+  menu replaces an older one.
 
 ## Windows executable
 

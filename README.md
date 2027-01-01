@@ -6,16 +6,28 @@ library from one folder.
 
 ## Installation
 
-1. Download the executable from [Releases](../../releases).
+1. Download the file for the system from [Releases](../../releases).
+   - Windows: `home-theater-windows-x64.exe`.
+   - Ubuntu, Debian: `home-theater-linux-x64.deb`.
+   - Other Linux distributions: `home-theater-linux-x64`.
 2. Run it. The control page opens at `http://127.0.0.1:8097`.
    - Windows: the executable is unsigned, SmartScreen requires "More info" → "Run anyway". The firewall
      must allow `jellyfin` on private networks.
-   - Linux: `chmod +x home-theater-linux-x64`.
+   - Ubuntu, Debian: open the package with a double click and install it, or run
+     `sudo apt install ./home-theater-linux-x64.deb`. Then open Home Theater from the applications menu.
+   - Other Linux distributions: a browser saves files without the permission to run them. In the folder of the file:
+
+     ```sh
+     chmod +x home-theater-linux-x64
+     ./home-theater-linux-x64
+     ```
+
 3. Set the media folder. The control page then shows the library address for other devices.
 4. Open the library address on the other devices. The library uses HTTP: a phone browser may warn that the
    connection is not secure; choose the option to continue to the site.
 
-To update, run the new file: it stops the installed version and replaces it. The data is kept.
+To update, run the new file: it stops the installed version and replaces it. On Ubuntu and Debian, install the new
+package and open Home Theater from the menu. The data is kept.
 
 Requirements: 5 GB of disk space; internet access for the first run and for metadata.
 
@@ -54,7 +66,9 @@ Requirements: 5 GB of disk space; internet access for the first run and for meta
 | Data | `%LOCALAPPDATA%\home-theater` | `~/.local/share/home-theater` |
 | Menu shortcut | `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Home Theater.lnk` | `~/.local/share/applications/home-theater.desktop` |
 
-4. Delete the downloaded executable.
+   The package has no menu shortcut in the home directory.
+
+4. Delete the downloaded executable. On Ubuntu and Debian, remove the package: `sudo apt remove home-theater`.
 
 The data folder contains the server, the accounts, the matches and the watch history.
 
@@ -65,11 +79,12 @@ Requires [Bun](https://bun.sh) 1.3.11.
 ```sh
 bun install
 bun run build
+bun run build-deb # Linux, needs dpkg-deb
 ```
 
 Output: an executable for the current system in `dist/`. The Windows executable can only be built on Windows.
-Pushing a `v*` tag creates a GitHub pre-release with both executables. The tag must be `v` and the version from
-`package.json`, and its commit must be on `main`.
+Pushing a `v*` tag creates a GitHub pre-release with both executables and the package. The tag must be `v` and the
+version from `package.json`, and its commit must be on `main`.
 
 ## License
 
